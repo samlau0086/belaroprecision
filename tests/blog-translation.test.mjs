@@ -51,6 +51,19 @@ test('翻译包通过后只提交版本和译文，不提交字段定义或来�
   assert.deepEqual(Object.keys(validatePackage(bundle())), ['source_version', 'target_version', 'translations']);
 });
 
+test('文章与分类翻译包接受 en 和 en-us，拒绝其他来源语言', () => {
+  for (const kind of ['posts', 'categories']) {
+    for (const source of ['en', 'en-us']) {
+      const b = bundle(); b.kind = kind; b.languages.source = source;
+      assert.doesNotThrow(() => validatePackage(b));
+    }
+    for (const source of ['fr', 'zh-cn', 'en-gb', '', undefined]) {
+      const b = bundle(); b.kind = kind; b.languages.source = source;
+      assert.throws(() => validatePackage(b), /只允许英文/);
+    }
+  }
+});
+
 test('缺失、重复、额外字段及非法包拒绝保存', () => {
   const mutations = [
     b => { b.kind = 'pages'; }, b => { b.source_id = 0; },
@@ -91,13 +104,14 @@ test('导出不覆盖现有文件，保存使用包中原文路由', async () =>
   try {
     const path = join(dir, 'post.json');
     const calls = [];
+    const exported = bundle(); exported.languages.source = 'en-us'; exported.languages.target = 'zh-cn';
     globalThis.fetch = async (url, options) => {
       calls.push([url.href, options]);
-      return { ok: true, json: async () => options.method === 'GET' ? bundle() : { target_id: 11, status: 'draft' } };
+      return { ok: true, json: async () => options.method === 'GET' ? exported : { target_id: 11, status: 'draft' } };
     };
     await main(['export', 'posts', '10', path], env);
     await assert.rejects(main(['export', 'posts', '10', path], env), { code: 'EEXIST' });
-    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), bundle());
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), exported);
     assert.match(await main(['save', path, '--write'], env), /draft/);
     assert.match(calls.at(-1)[0], /posts\/10$/);
     assert.equal(calls.at(-1)[1].method, 'POST');

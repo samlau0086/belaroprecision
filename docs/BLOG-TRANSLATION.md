@@ -4,7 +4,7 @@
 
 实现方式：Agent 导出翻译包，在本地翻译文字，再通过专用 REST 接口写入 WordPress；WPML 保存语言及原文关联。写入不依赖 WPML GraphQL mutation，不调用 WPML 自动翻译，也不需要新增模型 API Key。
 
-本仓库已提供接口、脚本及函数替身测试，尚未部署到真实后台。默认原文必须为 `en`，目标从 WPML 已启用语言中按 locale `zh_CN` 或 `zh_Hans` 识别；不硬编码 WPML 中文代码为 `zh-CN`。当前只允许唯一的简体中文目标。
+本仓库已提供接口、脚本及函数替身测试。用户已部署初版；只读联调确认该站默认英文代码为 `en-us`，初版硬编码 `en` 导致配置接口返回 409。本轮兼容修复仍需重新部署并验证，尚未完成真实写入验收。默认原文支持 `en` 或 `en-us`，翻译包、原文校验和 WPML 译文来源关联均保留站点实际代码，不修改已有语言设置。目标从 WPML 已启用语言中按 locale `zh_CN` 或 `zh_Hans` 识别；不硬编码 WPML 中文代码为 `zh-CN`。当前只允许唯一的简体中文目标。
 
 支持普通 `post`、`category` 和文章 ACF `content_blocks`。不处理 Page、Tag、其他自定义字段、媒体库 Alt、SEO 插件字段、菜单、字符串翻译、评论和前端语言切换。不要把它描述为完整网站国际化。
 
@@ -51,6 +51,14 @@ node --env-file=.env.translation scripts/blog-translation.mjs config
 ```
 
 成功结果应为英文来源、简体中文 locale 及实际 WPML 目标代码。先核对目标站点，再执行写操作。若环境变量已在当前终端安全配置，也可用 `npm run blog:translate -- config`。
+
+使用 `en-us` / `zh-cn` 的站点预期返回：
+
+```json
+{"source":"en-us","target":"zh-cn","frontend_locale":"zh-CN"}
+```
+
+从初版升级时，将更新后的 `wordpress/mu-plugins/belaro-agent-translation.php` 重新部署到 WordPress 同名 MU 插件位置，并使用更新后的本地脚本；不需要修改语言代码、数据库或环境变量。重新执行 `config`，再使用新文件名导出翻译包，不手改旧包的语言和版本。
 
 ## 4. 翻译流程
 
@@ -125,7 +133,7 @@ node --env-file=.env.translation scripts/blog-translation.mjs save translation-w
 
 ## 6. 异常处理与人工验收
 
-HTTP 403 检查认证、HTTPS 和权限；409 检查版本、已有译文、分类依赖或写入锁；422 检查支持字段、空译文及数字变化；500 检查部分写入、WPML 关联和 ACF 回读。脚本为避免泄密不打印后台原始响应，不要为排错公开认证 Header 或完整网络日志。
+HTTP 403 检查认证、HTTPS 和权限；`config` 返回 409 时先检查默认语言是否为 `en` / `en-us`、唯一简体中文是否启用，以及 MU 插件是否已更新；其他接口的 409 还需检查原文语言是否与默认英文代码一致、版本、已有译文、分类依赖或写入锁；422 检查支持字段、空译文及数字变化；500 检查部分写入、WPML 关联和 ACF 回读。脚本为避免泄密不打印后台原始响应，不要为排错公开认证 Header 或完整网络日志。
 
 发生超时或错误时**不盲目重试**：先在后台核对目标 ID、语言关联及 `_belaro_translation_state`。多步骤写入不是数据库事务，不保证回滚；可能已创建草稿或分类。接口会保留目标 ID 映射供重新导出后恢复，不自动删除记录。若创建成功但映射保存前进程崩溃，仍需人工排查孤立记录。
 

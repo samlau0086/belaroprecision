@@ -40,7 +40,8 @@ function permission()
 function languages()
 {
     check(has_filter('wpml_element_language_details') && has_action('wpml_set_element_language_details'), 'WPML 尚未就绪。', 503);
-    check(apply_filters('wpml_default_language', null) === 'en', 'WPML 默认语言必须为英文 en。', 409);
+    $source = apply_filters('wpml_default_language', null);
+    check(in_array($source, ['en', 'en-us'], true), 'WPML 默认语言必须为英文 en 或 en-us。', 409);
     // REST 早于 wp action，不能使用依赖主查询的 wpml_active_languages。
     global $sitepress;
     check(is_object($sitepress) && is_callable([$sitepress, 'get_active_languages']) && is_callable([$sitepress, 'get_locale']), '无法读取 WPML 语言配置。', 503);
@@ -54,7 +55,7 @@ function languages()
         }
     }
     check(count($chinese) === 1, '请在 WPML 中启用唯一的简体中文语言（locale 为 zh_CN 或 zh_Hans）。', 409);
-    return ['source' => 'en', 'target' => $chinese[0], 'frontend_locale' => 'zh-CN'];
+    return ['source' => $source, 'target' => $chinese[0], 'frontend_locale' => 'zh-CN'];
 }
 
 function details($id, $type)
@@ -170,7 +171,7 @@ function source_data($kind, $id, $config)
         $extra = ['parent' => (int) $term->parent];
     }
     $language = details($element_id, $type);
-    check($language && $language->language_code === 'en' && empty($language->source_language_code), '只接受英文原文，不接受译文作为来源。', 409);
+    check($language && $language->language_code === $config['source'] && empty($language->source_language_code), '只接受站点默认英文语言的原文，不接受译文作为来源。', 409);
     return compact('data', 'slots', 'extra', 'element_id', 'type', 'language');
 }
 
@@ -332,7 +333,7 @@ function save($kind, $id, $input)
         }
         do_action('wpml_set_element_language_details', [
             'element_id' => $element_id, 'element_type' => $source['type'],
-            'trid' => $source['language']->trid, 'language_code' => $config['target'], 'source_language_code' => 'en',
+            'trid' => $source['language']->trid, 'language_code' => $config['target'], 'source_language_code' => $config['source'],
         ]);
         $bound = details($element_id, $source['type']);
         check($bound && (string) $bound->trid === (string) $source['language']->trid && $bound->language_code === $config['target'], 'WPML 关联失败，记录已保留，请修复后重新读取并重试。', 500);

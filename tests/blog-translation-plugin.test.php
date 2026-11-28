@@ -87,7 +87,7 @@ function register_rest_route($namespace, $route, $options) {
 }
 class SitePressStub {
     public function get_active_languages() { return $GLOBALS['s']['active']; }
-    public function get_locale($code) { return $code === 'en' ? 'en_US' : 'zh_CN'; }
+    public function get_locale($code) { return in_array($code, ['en', 'en-us'], true) ? 'en_US' : 'zh_CN'; }
 }
 function reset_state() {
     $GLOBALS['sitepress'] = new SitePressStub();
@@ -152,6 +152,41 @@ $tests['语言配置与原文语言限制'] = function () {
     $GLOBALS['s']['default'] = 'en'; $GLOBALS['s']['active'] = ['en' => []]; rejects(fn() => package('posts', 10), 409);
     $GLOBALS['s']['active']['zh-hans'] = []; $GLOBALS['s']['languages']['post_post:10']->source_language_code = 'fr'; rejects(fn() => package('posts', 10), 409);
 };
+$tests['en 与 en-us 均可导出分类和文章并保留真实来源关联'] = function () {
+    foreach (['en', 'en-us'] as $code) {
+        reset_state();
+        $GLOBALS['s']['default'] = $code;
+        $GLOBALS['s']['active'] = [$code => [], 'zh-cn' => []];
+        foreach ($GLOBALS['s']['languages'] as $language) $language->language_code = $code;
+        expect(Belaro\Translation\languages() === ['source' => $code, 'target' => 'zh-cn', 'frontend_locale' => 'zh-CN']);
+        foreach (['categories' => 1, 'posts' => 10] as $kind => $source_id) {
+            expect(package($kind, $source_id)['languages']['source'] === $code);
+            $id = save($kind, $source_id, translated($kind, $source_id))['target_id'];
+            expect($GLOBALS['s']['last_binding']['source_language_code'] === $code);
+            expect($GLOBALS['s']['last_binding']['language_code'] === 'zh-cn');
+            expect(save($kind, $source_id, translated($kind, $source_id))['target_id'] === $id);
+        }
+        expect(get_post($id)->post_status === 'draft');
+        expect(get_post(10)->post_title === 'CNC 5 axis');
+        expect($GLOBALS['s']['languages']['post_post:10']->language_code === $code);
+    }
+};
+$tests['en-us 默认语言不接收其他语言或译文，语言配置变化使旧包失效'] = function () {
+    $input = translated('categories', 1);
+    $GLOBALS['s']['default'] = 'en-us';
+    $GLOBALS['s']['active'] = ['en-us' => [], 'zh-hans' => []];
+    foreach (['post_post:10', 'tax_category:1001'] as $key) {
+        $kind = $key === 'post_post:10' ? 'posts' : 'categories';
+        $id = $kind === 'posts' ? 10 : 1;
+        rejects(fn() => package($kind, $id), 409);
+        $GLOBALS['s']['languages'][$key]->language_code = 'en-us';
+        $GLOBALS['s']['languages'][$key]->source_language_code = 'fr';
+        rejects(fn() => package($kind, $id), 409);
+        $GLOBALS['s']['languages'][$key]->source_language_code = null;
+    }
+    rejects(fn() => save('categories', 1, $input), 409);
+    expect(count($GLOBALS['s']['terms']) === 1);
+};
 $tests['ACF 白名单不开放媒体、URL、参数值和布局'] = function () {
     $p = package('posts', 10); $ids = array_column($p['fields'], 'id');
     expect(in_array('acf/field_blocks/0/field_heading', $ids, true));
@@ -168,7 +203,7 @@ $tests['未知 ACF 类型拒绝静默丢失内容'] = function () {
     rejects(fn() => package('posts', 10), 422);
 };
 $tests['字段完整性和数字符号由服务器验证'] = function () {
-    $source = Belaro\Translation\source_data('posts', 10, []);
+    $source = Belaro\Translation\source_data('posts', 10, Belaro\Translation\languages());
     rejects(fn() => Belaro\Translation\apply_translations($source, []), 422);
     $input = translated('posts', 10)['translations']; $input['acf/field_blocks/0/field_description'] = '精度 0.01 mm';
     rejects(fn() => Belaro\Translation\apply_translations($source, $input), 422);

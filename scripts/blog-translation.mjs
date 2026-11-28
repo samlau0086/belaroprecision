@@ -32,7 +32,7 @@ export function validatePackage(bundle) {
   if (!bundle || !['posts', 'categories'].includes(bundle.kind) || !Number.isSafeInteger(bundle.source_id) || bundle.source_id < 1) {
     throw new Error('翻译包的 kind 或 source_id 无效。');
   }
-  if (bundle.languages?.source !== 'en' || bundle.languages?.frontend_locale !== 'zh-CN') throw new Error('只允许英文到简体中文的翻译包。');
+  if (!['en', 'en-us'].includes(bundle.languages?.source) || bundle.languages?.frontend_locale !== 'zh-CN') throw new Error('只允许英文（en 或 en-us）到简体中文的翻译包。');
   for (const key of ['source_version', 'target_version']) {
     if (!/^[a-f0-9]{64}$/.test(bundle[key])) throw new Error('翻译包缺少有效版本。');
   }

@@ -643,11 +643,13 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 本地使用 `.env.translation` 中的 `WP_TRANSLATION_URL`（WordPress 站点根地址）、`WP_TRANSLATION_USER`、`WP_TRANSLATION_APP_PASSWORD`；通过 `node --env-file=.env.translation scripts/blog-translation.mjs config` 检查。变量只用于本地私密脚本，不使用 `PUBLIC_`、不注入前端或镜像；脚本不自动读取环境文件。翻译文件统一放入已忽略的 `translation-work/`。角色授权、Application Password、插件部署与 ACFML 配置详见指南，插件不会自动授予权限。
 
-当前已提供代码与本地函数替身测试，**尚未部署或完成真实 WordPress/WPML/ACFML 联调**。前端语言路由、切换及 GraphQL 语言过滤尚未实现，不要发布中文文章，以免现有静态构建混入中文内容。服务端不提供跨插件事务回滚，部分失败应先核对后台并重新导出，不自动重试。
+用户已部署初版；只读联调确认站点默认英文代码为 `en-us`，初版硬编码 `en` 导致配置接口返回 409。当前代码兼容 `en` / `en-us`，按实际默认代码校验原文并建立译文来源关联，不改动已有 WPML 语言配置；中文目标代码仍按 locale 自动识别。**此次修复需重新部署 MU 插件并使用更新后的本地脚本，尚未完成真实 WordPress/WPML/ACFML 写入验收**。部署后先运行 `config`，再重新导出翻译包，详见操作指南。前端语言路由、切换及 GraphQL 语言过滤尚未实现，不要发布中文文章，以免现有静态构建混入中文内容。服务端不提供跨插件事务回滚，部分失败应先核对后台并重新导出，不自动重试。
 
 ## 10. 测试与质量检查
 
 ### Blog 翻译接口验证（2026 年 11 月 28 日）
+
+2026 年 11 月 29 日 `en-us` 兼容修复：执行 `node --test tests/blog-translation.test.mjs tests/blog.test.mjs`，20 项通过、0 失败、0 跳过，其中 PHP 子测试实际执行 19 个函数替身场景；直接运行 `php tests/blog-translation-plugin.test.php` 及插件 `php -l` 均通过，使用临时 PHP 8.4.11。覆盖 `en` / `en-us` 分类与文章导出、草稿写入、实际来源代码关联、拒绝其他语言和语言配置变化后的版本冲突。`git diff --check` 通过，仅提示 LF/CRLF 转换。未重新部署、未执行真实写入或生产构建，本轮不涉及前端改动。
 
 执行 `node --test tests/blog-translation.test.mjs tests/blog.test.mjs`：19 项通过、0 失败、0 跳过，其中 PHP 子测试实际运行了 17 项 WordPress/WPML/ACF 函数替身场景；使用 `PHP_BINARY` 指定本机临时 PHP 8.4.11。插件 `php -l` 语法检查通过。未运行真实后台写入、前端浏览器测试或生产构建；本次未修改前端，函数替身结果不能替代真实 WPML/ACFML 验收。项目没有独立类型检查和 ESLint 脚本。
 
