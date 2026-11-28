@@ -639,6 +639,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 ### Blog 后台 Agent 翻译（2026 年 11 月 28 日）
 
+2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。需要左右对照维护的文章计划采用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 修改。当前 JSON CLI 不支持 XLIFF，也不会同步编辑器任务；尚待真实任务文件和测试环境验证。保留现有中文草稿，不自动切换全站设置或取消任务；试点文章迁移后不再与 JSON `save` 交替写入。
+
 新增 [Blog 翻译部署与操作指南](docs/BLOG-TRANSLATION.md)：通过专用 MU 插件 REST 接口和本地 Node 脚本，把英文文章、分类及 ACF `content_blocks` 中的白名单文字交给 Agent 翻译，再建立 WPML 简体中文关联。无需 GraphQL 写入或新增模型 API Key。文章仅写中文草稿，分类没有草稿状态；优先翻译父分类和文章依赖分类。接口限制权限、校验版本和数字序列、不覆盖人工译文或已发布译文，并对 ACF 写入回读校验。
 
 本地使用 `.env.translation` 中的 `WP_TRANSLATION_URL`（WordPress 站点根地址）、`WP_TRANSLATION_USER`、`WP_TRANSLATION_APP_PASSWORD`；通过 `node --env-file=.env.translation scripts/blog-translation.mjs config` 检查。变量只用于本地私密脚本，不使用 `PUBLIC_`、不注入前端或镜像；脚本不自动读取环境文件。翻译文件统一放入已忽略的 `translation-work/`。角色授权、Application Password、插件部署与 ACFML 配置详见指南，插件不会自动授予权限。
