@@ -287,7 +287,7 @@ npm run build
 npm run preview
 ```
 
-`package.json` 定义以下四个脚本：
+`package.json` 定义以下脚本：
 
 | 命令 | 实际脚本 | 用途 |
 | --- | --- | --- |
@@ -295,6 +295,7 @@ npm run preview
 | `npm run build` | `astro build` | 生成 `dist/` |
 | `npm run build:pages` | `astro build --config astro.pages.config.mjs` | 生成 Pages 专用 `dist-pages/` |
 | `npm run preview` | `astro preview` | 本地预览构建产物 |
+| `npm run blog:translate -- help` | `node scripts/blog-translation.mjs` | 本地 Agent 翻译包导出、校验和中文草稿保存 |
 
 默认端口为 4321；以终端实际输出为准。可用 `npm run dev -- --host 127.0.0.1 --port 4432` 或 `npm run preview -- --host 127.0.0.1 --port 4433` 指定地址。预览前应先构建。没有 `start`、`test`、`lint` 或 `typecheck` npm 脚本。
 
@@ -636,7 +637,21 @@ Production 新增配图接入：用户 `webp/` 的 3 张同名图片原样复制
 
 Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order、Part documentation、Quantity profile 复用现有图纸评审与分隔批次素材，实际展示增至 11 图，不新增图片文件。流程区采用桌面四列、中屏两列、手机单列，资料区采用桌面两列、手机单列；同排图片框对齐，原图等比完整显示。详见 [Production 补充接入记录](docs/image-requirements/production.md#5-实际接入记录)。
 
+### Blog 后台 Agent 翻译（2026 年 11 月 28 日）
+
+新增 [Blog 翻译部署与操作指南](docs/BLOG-TRANSLATION.md)：通过专用 MU 插件 REST 接口和本地 Node 脚本，把英文文章、分类及 ACF `content_blocks` 中的白名单文字交给 Agent 翻译，再建立 WPML 简体中文关联。无需 GraphQL 写入或新增模型 API Key。文章仅写中文草稿，分类没有草稿状态；优先翻译父分类和文章依赖分类。接口限制权限、校验版本和数字序列、不覆盖人工译文或已发布译文，并对 ACF 写入回读校验。
+
+本地使用 `.env.translation` 中的 `WP_TRANSLATION_URL`（WordPress 站点根地址）、`WP_TRANSLATION_USER`、`WP_TRANSLATION_APP_PASSWORD`；通过 `node --env-file=.env.translation scripts/blog-translation.mjs config` 检查。变量只用于本地私密脚本，不使用 `PUBLIC_`、不注入前端或镜像；脚本不自动读取环境文件。翻译文件统一放入已忽略的 `translation-work/`。角色授权、Application Password、插件部署与 ACFML 配置详见指南，插件不会自动授予权限。
+
+当前已提供代码与本地函数替身测试，**尚未部署或完成真实 WordPress/WPML/ACFML 联调**。前端语言路由、切换及 GraphQL 语言过滤尚未实现，不要发布中文文章，以免现有静态构建混入中文内容。服务端不提供跨插件事务回滚，部分失败应先核对后台并重新导出，不自动重试。
+
 ## 10. 测试与质量检查
+
+### Blog 翻译接口验证（2026 年 11 月 28 日）
+
+执行 `node --test tests/blog-translation.test.mjs tests/blog.test.mjs`：19 项通过、0 失败、0 跳过，其中 PHP 子测试实际运行了 17 项 WordPress/WPML/ACF 函数替身场景；使用 `PHP_BINARY` 指定本机临时 PHP 8.4.11。插件 `php -l` 语法检查通过。未运行真实后台写入、前端浏览器测试或生产构建；本次未修改前端，函数替身结果不能替代真实 WPML/ACFML 验收。项目没有独立类型检查和 ESLint 脚本。
+
+另执行 `node --test tests/deployment.test.mjs tests/gravity-forms.test.mjs`，18 项通过；`npm run blog:translate -- help` 命令入口检查通过，`git diff --check` 通过。
 
 ### Blog 静态详情、层级评论与投票验证（2026 年 11 月 25 日）
 

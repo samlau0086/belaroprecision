@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { configuration, request, validatePackage, main } from '../scripts/blog-translation.mjs';
+
+const env = { WP_TRANSLATION_URL: 'https://cms.example.com/sub/', WP_TRANSLATION_USER: 'translator', WP_TRANSLATION_APP_PASSWORD: 'test-only-password' };
+const bundle = () => ({
+  kind: 'posts', source_id: 10,
+  languages: { source: 'en', target: 'zh-hans', frontend_locale: 'zh-CN' },
+  source_version: 'a'.repeat(64), target_version: 'b'.repeat(64),
+  fields: [{ id: 'post/title', source: 'CNC ±0.01 mm', format: 'text' }],
+  translations: { 'post/title': '数控加工 ±0.01 mm' },
+});
+
+test('配置要求 HTTPS、完整凭证并保留 WordPress 子目录', () => {
+  const config = configuration(env);
+  assert.equal(config.base, 'https://cms.example.com/sub/wp-json/belaro/v1/translations/');
+  assert.match(config.authorization, /^Basic /);
+  assert.throws(() => configuration({}));
+  for (const url of ['http://cms.example.com', 'https://u:p@cms.example.com', 'https://cms.example.com/?secret=1', 'https://cms.example.com/#x']) {
+    assert.throws(() => configuration({ ...env, WP_TRANSLATION_URL: url }));
+  }
+});
+
+test('请求携带认证、拒绝重定向、GET 与 POST 分离', async () => {
+  for (const body of [undefined, { translations: {} }]) {
+    await request(configuration(env), 'posts/10', body, async (url, options) => {
+      assert.equal(url.href, 'https://cms.example.com/sub/wp-json/belaro/v1/translations/posts/10');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.method, body ? 'POST' : 'GET');
+      assert.equal(options.headers.Authorization, configuration(env).authorization);
+      assert.equal(options.body, body ? JSON.stringify(body) : undefined);
+      return { ok: true, json: async () => ({ target_id: 11 }) };
+    });
+  }
+});
+
+test('HTTP 和非 JSON 错误不输出响应中的凭证', async () => {
+  await assert.rejects(request(configuration(env), 'config', undefined, async () => ({
+    ok: false, status: 403, json: async () => ({ message: env.WP_TRANSLATION_APP_PASSWORD }),
+  })), error => error.message.includes('403') && !error.message.includes(env.WP_TRANSLATION_APP_PASSWORD));
+  await assert.rejects(request(configuration(env), 'config', undefined, async () => ({
+    ok: true, status: 200, json: async () => { throw new SyntaxError(); },
+  })));
+});
+
+test('翻译包通过后只提交版本和译文，不提交字段定义或来源 ID', () => {
+  assert.deepEqual(Object.keys(validatePackage(bundle())), ['source_version', 'target_version', 'translations']);
+});
+
+test('缺失、重复、额外字段及非法包拒绝保存', () => {
+  const mutations = [
+    b => { b.kind = 'pages'; }, b => { b.source_id = 0; },
+    b => { b.languages.source = 'fr'; }, b => { b.source_version = 'invalid'; },
+    b => { b.fields.push(b.fields[0]); }, b => { b.fields = [null]; },
+    b => { b.translations = {}; }, b => { b.translations.extra = '额外'; },
+    b => { b.translations['post/title'] = ' '; }, b => { b.approved_unchanged = 'post/title'; },
+  ];
+  for (const mutate of mutations) {
+    const b = bundle(); mutate(b); assert.throws(() => validatePackage(b));
+  }
+});
+
+test('技术参数及正负号不得变化，未翻译字段必须显式审核', () => {
+  for (const value of ['数控加工 ±0.02 mm', '数控加工 0.01 mm']) {
+    const b = bundle(); b.translations['post/title'] = value;
+    assert.throws(() => validatePackage(b), /数字/);
+  }
+  const b = bundle(); b.translations['post/title'] = b.fields[0].source;
+  assert.throws(() => validatePackage(b), /尚未翻译/);
+  b.approved_unchanged = ['post/title'];
+  assert.doesNotThrow(() => validatePackage(b));
+});
+
+test('本地离线校验无需凭证，写入必须传 --write', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'belaro-translation-'));
+  try {
+    const path = join(dir, 'post.json');
+    await writeFile(path, JSON.stringify(bundle()));
+    assert.match(await main(['validate', path], {}), /尚未写入/);
+    await assert.rejects(main(['save', path], {}), /--write/);
+  } finally { await rm(dir, { recursive: true }); }
+});
+
+test('导出不覆盖现有文件，保存使用包中原文路由', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'belaro-translation-'));
+  const originalFetch = globalThis.fetch;
+  try {
+    const path = join(dir, 'post.json');
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push([url.href, options]);
+      return { ok: true, json: async () => options.method === 'GET' ? bundle() : { target_id: 11, status: 'draft' } };
+    };
+    await main(['export', 'posts', '10', path], env);
+    await assert.rejects(main(['export', 'posts', '10', path], env), { code: 'EEXIST' });
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), bundle());
+    assert.match(await main(['save', path, '--write'], env), /draft/);
+    assert.match(calls.at(-1)[0], /posts\/10$/);
+    assert.equal(calls.at(-1)[1].method, 'POST');
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(dir, { recursive: true });
+  }
+});
+
+const php = process.env.PHP_BINARY || 'php';
+const available = spawnSync(php, ['-v'], { encoding: 'utf8' });
+test('PHP 翻译插件行为测试（WordPress/WPML/ACF 替身，不代替真实联调）', { skip: available.error ? '未找到 PHP，请设置 PHP_BINARY 后执行' : false }, () => {
+  const result = spawnSync(php, ['tests/blog-translation-plugin.test.php'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /全部通过/);
+});

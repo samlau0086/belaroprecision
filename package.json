@@ -7,7 +7,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "build:pages": "astro build --config astro.pages.config.mjs",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "blog:translate": "node scripts/blog-translation.mjs"
   },
   "dependencies": {
     "astro": "^5.7.0",

@@ -1,0 +1,88 @@
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { resolve, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export function configuration(env = process.env) {
+  const { WP_TRANSLATION_URL: address, WP_TRANSLATION_USER: user, WP_TRANSLATION_APP_PASSWORD: password } = env;
+  if (!address || !user || !password) throw new Error('请配置 WP_TRANSLATION_URL、WP_TRANSLATION_USER、WP_TRANSLATION_APP_PASSWORD。');
+  const url = new URL(address);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('WordPress 地址必须为不含凭证、查询和片段的 HTTPS URL。');
+  }
+  return { base: `${url.href.replace(/\/$/, '')}/wp-json/belaro/v1/translations/`, authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}` };
+}
+
+export async function request(config, path, body, fetchImpl = fetch) {
+  const result = await fetchImpl(new URL(path, config.base), {
+    method: body === undefined ? 'GET' : 'POST',
+    redirect: 'error',
+    headers: { Authorization: config.authorization, Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await result.json().catch(() => null);
+  // 不输出原始响应或底层错误，避免代理及认证错误意外包含凭证。
+  if (!result.ok || !data || typeof data !== 'object') {
+    throw new Error(`翻译接口请求失败（HTTP ${result.status}）。请检查权限、版本冲突、依赖分类或后台日志；不要自动重试写入。`);
+  }
+  return data;
+}
+
+export function validatePackage(bundle) {
+  if (!bundle || !['posts', 'categories'].includes(bundle.kind) || !Number.isSafeInteger(bundle.source_id) || bundle.source_id < 1) {
+    throw new Error('翻译包的 kind 或 source_id 无效。');
+  }
+  if (bundle.languages?.source !== 'en' || bundle.languages?.frontend_locale !== 'zh-CN') throw new Error('只允许英文到简体中文的翻译包。');
+  for (const key of ['source_version', 'target_version']) {
+    if (!/^[a-f0-9]{64}$/.test(bundle[key])) throw new Error('翻译包缺少有效版本。');
+  }
+  const entries = bundle.fields;
+  const translations = bundle.translations;
+  if (!Array.isArray(entries) || !translations || Array.isArray(translations) || typeof translations !== 'object') throw new Error('翻译字段格式错误。');
+  if (bundle.approved_unchanged !== undefined && (!Array.isArray(bundle.approved_unchanged) || bundle.approved_unchanged.some(id => typeof id !== 'string'))) throw new Error('approved_unchanged 必须为字段 ID 数组。');
+  if (entries.some(field => !field || typeof field.id !== 'string' || typeof field.source !== 'string' || !['text', 'html', 'multiline'].includes(field.format))) throw new Error('翻译字段定义无效。');
+  const ids = entries.map(field => field.id);
+  if (new Set(ids).size !== ids.length || Object.keys(translations).length !== ids.length) throw new Error('翻译字段不完整或重复。');
+  for (const field of entries) {
+    if (!Object.hasOwn(translations, field.id)) throw new Error('翻译字段缺失。');
+    const value = translations[field.id];
+    if (typeof value !== 'string' || !value.trim()) throw new Error('译文不能为空。');
+    if (value === field.source && !bundle.approved_unchanged?.includes(field.id)) throw new Error(`字段 ${field.id} 尚未翻译。确需保留的品牌或术语经人工审核后加入 approved_unchanged。`);
+    // 不用模型推断数值；保守比较数字序列，避免修改公差、牌号及链接中的数字。
+    const numbers = text => text.match(/[-+±]?\d+(?:\.\d+)?/g) || [];
+    if (JSON.stringify(numbers(value)) !== JSON.stringify(numbers(field.source))) throw new Error(`字段 ${field.id} 的数字序列发生变化，请保留原始技术参数。`);
+  }
+  return { source_version: bundle.source_version, target_version: bundle.target_version, translations };
+}
+
+export async function main(args = process.argv.slice(2), env = process.env) {
+  const [command, ...rest] = args;
+  if (command === 'help' || !command) {
+    return '用法：config | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+  }
+  if (command === 'validate' || command === 'save') {
+    if (!rest[0] || rest.length !== (command === 'save' ? 2 : 1) || (command === 'save' && rest[1] !== '--write')) throw new Error('保存必须显式传入 save <JSON路径> --write；本地校验使用 validate <JSON路径>。');
+    const bundle = JSON.parse(await readFile(resolve(rest[0]), 'utf8'));
+    const body = validatePackage(bundle);
+    if (command === 'validate') return '翻译包本地校验通过；尚未写入 WordPress。';
+    const result = await request(configuration(env), `${bundle.kind}/${bundle.source_id}`, body);
+    return JSON.stringify(result, null, 2);
+  }
+  const config = configuration(env);
+  if (command === 'config' && !rest.length) return JSON.stringify(await request(config, 'config'), null, 2);
+  if (command === 'export' && rest.length === 3 && ['posts', 'categories'].includes(rest[0]) && /^[1-9]\d*$/.test(rest[1]) && Number.isSafeInteger(Number(rest[1]))) {
+    const bundle = await request(config, `${rest[0]}/${rest[1]}`);
+    const destination = resolve(rest[2]);
+    await mkdir(dirname(destination), { recursive: true });
+    await writeFile(destination, `${JSON.stringify(bundle, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+    return `翻译包已导出：${destination}。仅修改 translations，原文和版本字段保持不变。`;
+  }
+  throw new Error('命令或参数无效，请运行 help。');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main().then(message => console.log(message)).catch(error => {
+    console.error(['TypeError', 'SyntaxError'].includes(error.name) ? '配置、JSON 或网络请求无效，请检查输入与连接；未自动重试。' : error.message);
+    process.exitCode = 1;
+  });
+}
