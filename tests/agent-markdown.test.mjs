@@ -6,6 +6,7 @@ import { resolve, join, dirname } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { pageMarkdown } from '../scripts/agent-markdown.mjs';
+const output = process.env.SITE_DIST || 'dist';
 
 test('正文转换保留标题、列表、强调和绝对链接，不导出表单或脚本', () => {
   const result = pageMarkdown('<html><nav>Outside</nav><main><h1>Test<br>title</h1><p>A &amp; B <strong>strong</strong></p><p><strong>CNC Turning</strong><span>Rotational components</span></p><ul><li>One</li></ul><a href="../quality/#checks">Quality</a><script>secret()</script><form data-secret="config"><input value="private"></form><div hidden>Hidden</div></main></html>', 'https://belaroprecision.com/contact/');
@@ -20,15 +21,16 @@ test('正文转换保留标题、列表、强调和绝对链接，不导出表�
 });
 
 test('所有构建页面都有非空 Markdown，不包含询价后台配置或可执行 HTML', { skip: Boolean(process.env.AGENT_BASE_URL) }, async () => {
-  const config = await readFile('dist/_agent-markdown/agent-markdown.conf', 'utf8');
+  const config = await readFile(join(output, '_agent-markdown/agent-markdown.conf'), 'utf8');
   const targets = [...new Set([...config.matchAll(/"(\/_agent-markdown\/\d+\.md)"/g)].map(match => match[1]))];
-  const sitemap = await readFile('dist/sitemap.xml', 'utf8');
+  const sitemap = await readFile(join(output, 'sitemap.xml'), 'utf8');
   assert.equal(targets.length, [...sitemap.matchAll(/<loc>/g)].length);
   for (const target of targets) {
-    const text = await readFile(`dist${target}`, 'utf8');
+    const text = await readFile(join(output, target), 'utf8');
     assert.match(text, /^Source: https:\/\/belaroprecision.com\//);
     assert.match(text, /(?:^|\n)# /);
-    assert.ok(text.length > 300);
+    // 中文短文同样有效，验证标题之后存在正文，不以英文字符数作为内容门槛。
+    assert.match(text, /(?:^|\n)# [^\n]+\n+[\s\S]*\S/, target);
     assert.doesNotMatch(text, /<script|data-gravity-forms|turnstileSiteKey|<form/);
   }
 });

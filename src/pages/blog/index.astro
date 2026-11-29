@@ -1,8 +1,7 @@
 ---
 import BlogListing from '../../components/BlogListing.astro';
-import { gravityForms } from '../../config';
-import { blogCategories, fetchPublishedBlogPosts } from '../../lib/blog.mjs';
-
-const posts = await fetchPublishedBlogPosts(gravityForms.graphqlUrl);
+import { blogPageProps } from '../../lib/blog-routes';
+import { blogCategories } from '../../lib/blog.mjs';
+const { posts, alternates } = await blogPageProps('en-us');
 ---
-<BlogListing posts={posts} categories={blogCategories(posts)} />
+<BlogListing posts={posts} categories={blogCategories(posts)} locale="en-us" alternates={alternates} />

@@ -1,4 +1,6 @@
 ---
+import BlogLanguageSwitch from './BlogLanguageSwitch.astro';
+import { blogCopy, htmlLanguage, blogIndexPath } from '../lib/blog-i18n.mjs';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Header from './Header.astro';
 import Footer from './Footer.astro';
@@ -9,74 +11,81 @@ import { sanitizeBlogHtml } from '../lib/blog-html.mjs';
 import '../styles/blog-heading.css';
 
 const endpoint = gravityForms.graphqlUrl;
-const { post } = Astro.props;
-const title = post ? plainText(post.title) : 'Article';
+const { post, locale = 'en-us', alternates = [] } = Astro.props;
+const copy = blogCopy[locale];
+const title = post ? plainText(post.title) : copy.article;
 const image = post?.featuredImage?.node;
 const imageUrl = image && /^https?:\/\//i.test(image.sourceUrl) ? image.sourceUrl : undefined;
 const blocks = post?.articleContent?.contentBlocks;
 const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
 ---
 
-<BaseLayout title={`${title} | Belaro Precision`} canonical={post ? new URL(articlePath(post.slug), Astro.site).href : undefined} description={post ? plainText(post.excerpt).slice(0, 160) : 'Manufacturing insights and practical guides from Belaro Precision.'}>
+<BaseLayout lang={htmlLanguage(locale)} alternates={alternates} title={`${title} | Belaro Precision`} canonical={post ? new URL(articlePath(post.slug, locale), Astro.site).href : undefined} description={post ? plainText(post.excerpt).slice(0, 160) : copy.description}>
   <Header />
-  <main class="article-page" data-article-root data-endpoint={endpoint} data-prerendered={Boolean(post)} data-turnstile-sitekey={gravityForms.turnstileSiteKey}>
+  <main class="article-page" data-article-root data-locale={locale} data-post-id={post?.databaseId} data-endpoint={endpoint} data-prerendered={Boolean(post)} data-turnstile-sitekey={gravityForms.turnstileSiteKey}>
     <div class="article-shell">
-      <p class="article-status" data-article-status role="status" aria-live="polite">{post ? '' : 'Loading article...'}</p>
+      <p class="article-status" data-article-status role="status" aria-live="polite">{post ? '' : (locale === 'zh-cn' ? '正在加载文章…' : 'Loading article...')}</p>
     </div>
     <article data-article hidden={!post}>
       <header class="blog-heading">
         <div class="heading-inner">
-          <nav class="blog-breadcrumb" aria-label="Breadcrumb">
-            <a href="/">Home</a><span aria-hidden="true">/</span><a href="/blog/">Blog</a><span data-breadcrumb-category hidden={!breadcrumbCategory}><span aria-hidden="true">/</span> <a href={breadcrumbCategory ? categoryPath(breadcrumbCategory.slug) : undefined}>{breadcrumbCategory?.name}</a></span><span aria-hidden="true">/</span><span aria-current="page">Article</span>
+          <nav class="blog-breadcrumb" aria-label={copy.breadcrumb}>
+            <a href="/">{copy.home}</a><span aria-hidden="true">/</span><a href={blogIndexPath(locale)}>{copy.blog}</a><span data-breadcrumb-category hidden={!breadcrumbCategory}><span aria-hidden="true">/</span> <a href={breadcrumbCategory ? categoryPath(breadcrumbCategory.slug, locale) : undefined}>{breadcrumbCategory?.name}</a></span><span aria-hidden="true">/</span><span aria-current="page">{copy.article}</span>
           </nav>
-          <p class="blog-eyebrow" data-article-categories>{post?.categories?.nodes?.map(category => category.name).join(' · ') || 'The Belaro Precision journal'}</p>
+          <BlogLanguageSwitch locale={locale} alternates={alternates} />
+          <p class="blog-eyebrow" data-article-categories>{post?.categories?.nodes?.map(category => category.name).join(' · ') || copy.journal}</p>
           <h1 data-article-title>{post ? title : ''}</h1>
-          <time class="blog-intro" data-article-date datetime={post?.date}>{post?.date ? new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date(post.date)) : ''}</time>
+          <time class="blog-intro" data-article-date datetime={post?.date}>{post?.date ? new Intl.DateTimeFormat(htmlLanguage(locale), { dateStyle: 'long' }).format(new Date(post.date)) : ''}</time>
         </div>
       </header>
       <div class="article-shell article-body">
         <img class="article-featured" data-article-image src={imageUrl} alt={image?.altText || ''} hidden={!imageUrl} />
         <div class="article-content" data-article-content>
-          {Array.isArray(blocks) && blocks.length > 0 ? <BlogContentBlocks blocks={blocks} /> : <div set:html={post ? sanitizeBlogHtml(post.content) : ''} />}
+          {Array.isArray(blocks) && blocks.length > 0 ? <BlogContentBlocks blocks={blocks} locale={locale} /> : <div set:html={post ? sanitizeBlogHtml(post.content) : ''} />}
         </div>
       </div>
     </article>
     <div class="article-shell">
       <section class="comments-section" data-comments-section hidden aria-labelledby="comments-title">
         <div class="comments-heading">
-          <div><p class="section-label">Discussion</p><h2 id="comments-title">Comments</h2></div>
+          <div><p class="section-label">{copy.discussion}</p><h2 id="comments-title">{copy.comments}</h2></div>
           <span data-comment-count></span>
         </div>
-        <p class="comments-empty" data-comments-empty hidden>No comments yet. Start the conversation.</p>
+        <p class="comments-empty" data-comments-empty hidden>{copy.noComments}</p>
         <p class="voting-status" data-voting-status role="status"></p>
         <div class="comments-list" data-comments-list></div>
 
         <form class="comment-form" data-comment-form>
           <div class="comment-form-heading">
-            <div><p class="section-label">Join the discussion</p><h3 data-form-title>Leave a comment</h3></div>
-            <button class="cancel-reply" type="button" data-cancel-reply hidden>Cancel reply</button>
+            <div><p class="section-label">{copy.join}</p><h3 data-form-title>{copy.leave}</h3></div>
+            <button class="cancel-reply" type="button" data-cancel-reply hidden>{copy.cancel}</button>
           </div>
           <input type="hidden" name="parent" value="" />
           <div class="comment-fields">
-            <label>Name<input name="author" type="text" autocomplete="name" maxlength="80" required /></label>
-            <label>Email<input name="authorEmail" type="email" autocomplete="email" maxlength="200" required /></label>
+            <label>{copy.name}<input name="author" type="text" autocomplete="name" maxlength="80" required /></label>
+            <label>{copy.email}<input name="authorEmail" type="email" autocomplete="email" maxlength="200" required /></label>
           </div>
-          <label>Comment<textarea name="content" rows="6" maxlength="5000" required></textarea></label>
-          <p class="form-note">Your email address will not be published. Comments may be held for moderation.</p>
+          <label>{copy.comment}<textarea name="content" rows="6" maxlength="5000" required></textarea></label>
+          <p class="form-note">{copy.note}</p>
           <div data-comment-turnstile></div>
           <p class="form-status" data-form-status role="status" aria-live="polite"></p>
-          <button class="submit-comment" type="submit">Post comment</button>
+          <button class="submit-comment" type="submit">{copy.submit}</button>
         </form>
       </section>
     </div>
   </main>
-  <Footer />
+  <Footer locale={locale} />
 </BaseLayout>
 
 <script>
-  import { articleBreadcrumbCategory, articlePath, categoryPath, attachCommentVotes, buildCommentTree, fetchBlogPost, fetchBlogVotes, plainText, submitBlogComment, voteBlogComment } from '../lib/blog.mjs';
+  import { blogCopy, htmlLanguage, normalizeBlogSlug } from '../lib/blog-i18n.mjs';
+  import { articleBreadcrumbCategory, articlePath, categoryPath, attachCommentVotes, buildCommentTree, fetchBlogPost, fetchBlogPostById, fetchBlogVotes, plainText, submitBlogComment, voteBlogComment } from '../lib/blog.mjs';
 
   const root = document.querySelector('[data-article-root]');
+  const locale = root?.dataset.locale || 'en-us';
+  const copy = blogCopy[locale];
+  const t = (en, zh) => locale === 'zh-cn' ? zh : en;
+  const postId = Number(root?.dataset.postId);
   const status = root?.querySelector('[data-article-status]');
   const articleElement = root?.querySelector('[data-article]');
   const commentsSection = root?.querySelector('[data-comments-section]');
@@ -106,22 +115,22 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
       script.async = true;
       script.defer = true;
       script.addEventListener('load', () => {
-        if (!window.turnstile) { formStatus.textContent = 'Verification is unavailable. Please reload and try again.'; return; }
+        if (!window.turnstile) { formStatus.textContent = t('Verification is unavailable. Please reload and try again.', '人机验证暂不可用，请刷新后重试。'); return; }
         widgetId = window.turnstile.render(form.querySelector('[data-comment-turnstile]'), {
-          sitekey: siteKey, action: 'comment', theme: 'light',
+          sitekey: siteKey, action: 'comment', theme: 'light', language: locale === 'zh-cn' ? 'zh-CN' : 'en',
           callback: token => { verificationToken = token; updateSubmit(); },
           'expired-callback': () => { verificationToken = ''; updateSubmit(); },
-          'error-callback': () => { verificationToken = ''; updateSubmit(); formStatus.textContent = 'Verification failed. Please try again.'; },
+          'error-callback': () => { verificationToken = ''; updateSubmit(); formStatus.textContent = t('Verification failed. Please try again.', '人机验证失败，请重试。'); },
         });
       });
-      script.addEventListener('error', () => { formStatus.textContent = 'Verification is unavailable. Please reload and try again.'; });
+      script.addEventListener('error', () => { formStatus.textContent = t('Verification is unavailable. Please reload and try again.', '人机验证暂不可用，请刷新后重试。'); });
       document.head.append(script);
     }
   }
-  const encodedSlug = window.location.pathname.match(/^\/(?:post|blog\/article)\/([^/]+)\/?$/)?.[1] || new URLSearchParams(window.location.search).get('slug') || '';
+  const encodedSlug = window.location.pathname.match(/^\/(?:zh-cn\/)?(?:post|blog\/article)\/([^/]+)\/?$/)?.[1] || new URLSearchParams(window.location.search).get('slug') || '';
   let slug = '';
   try {
-    slug = decodeURIComponent(encodedSlug);
+    slug = normalizeBlogSlug(encodedSlug);
   } catch {
     slug = '';
   }
@@ -192,7 +201,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
   const setReplyTarget = (commentId, authorName) => {
     if (!form || !formTitle || !cancelReply) return;
     form.elements.parent.value = String(commentId);
-    formTitle.textContent = `Reply to ${authorName}`;
+    formTitle.textContent = t(`Reply to ${authorName}`, `回复 ${authorName}`);
     cancelReply.hidden = false;
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
     form.elements.content.focus({ preventScroll: true });
@@ -201,19 +210,19 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
   const clearReplyTarget = () => {
     if (!form || !formTitle || !cancelReply) return;
     form.elements.parent.value = '';
-    formTitle.textContent = 'Leave a comment';
+    formTitle.textContent = copy.leave;
     cancelReply.hidden = true;
   };
 
   const createVoteButton = (comment, direction) => {
     const button = document.createElement('button');
-    const label = direction === 'up' ? 'Upvote' : 'Downvote';
+    const label = direction === 'up' ? t('Upvote', '赞同') : t('Downvote', '不赞同');
     const summary = comment.belaroVotes || { up: 0, down: 0, viewerVote: '' };
     button.type = 'button';
     button.disabled = !votingAvailable;
     button.className = 'vote-button';
     button.title = label;
-    button.setAttribute('aria-label', `${label} comment`);
+    button.setAttribute('aria-label', t(`${label} comment`, `${label}此评论`));
     button.setAttribute('aria-pressed', String(summary.viewerVote === direction));
     button.innerHTML = `${icon(direction)}<span>${direction === 'up' ? summary.up : summary.down}</span>`;
     button.addEventListener('click', async () => {
@@ -235,7 +244,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
           buttons[1].querySelector('span').textContent = String(next.down);
         }
       } catch {
-        if (formStatus) formStatus.textContent = 'Voting is temporarily unavailable.';
+        if (formStatus) formStatus.textContent = t('Voting is temporarily unavailable.', '投票暂不可用。');
       } finally {
         buttons?.forEach(voteButton => { voteButton.disabled = false; });
       }
@@ -248,11 +257,11 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
     item.className = 'comment';
     const header = document.createElement('header');
     const author = document.createElement('strong');
-    author.textContent = plainText(comment.author?.node?.name) || 'Anonymous';
+    author.textContent = plainText(comment.author?.node?.name) || t('Anonymous', '匿名');
     const date = document.createElement('time');
     if (comment.date && !Number.isNaN(Date.parse(comment.date))) {
       date.dateTime = comment.date;
-      date.textContent = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(comment.date));
+      date.textContent = new Intl.DateTimeFormat(htmlLanguage(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(comment.date));
     }
     header.append(author, date);
     const content = document.createElement('div');
@@ -264,7 +273,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
     const reply = document.createElement('button');
     reply.type = 'button';
     reply.className = 'reply-button';
-    reply.textContent = 'Reply';
+    reply.textContent = t('Reply', '回复');
     reply.addEventListener('click', () => setReplyTarget(comment.databaseId, author.textContent));
     actions.append(reply);
     item.append(header, content, actions);
@@ -277,48 +286,48 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
     const trees = buildCommentTree(comments);
     commentsList.replaceChildren(...trees.map(comment => renderComment(comment)));
     commentsEmpty.hidden = comments.length !== 0;
-    commentCount.textContent = `${comments.length} ${comments.length === 1 ? 'comment' : 'comments'}`;
+    commentCount.textContent = t(`${comments.length} ${comments.length === 1 ? 'comment' : 'comments'}`, `${comments.length} 条评论`);
   };
 
   const loadVotes = async comments => {
     const message = root?.querySelector('[data-voting-status]');
     try {
-      const summaries = await fetchBlogVotes(root.dataset.endpoint, slug, visitorToken);
+      const summaries = await fetchBlogVotes(root.dataset.endpoint, slug, visitorToken, fetch, postId || undefined);
       votingAvailable = true;
       if (message) message.textContent = '';
       renderComments(attachCommentVotes(comments, summaries));
     } catch {
       votingAvailable = false;
-      if (message) message.textContent = 'Voting is currently unavailable. You can still join the discussion.';
+      if (message) message.textContent = t('Voting is currently unavailable. You can still join the discussion.', '投票暂不可用，您仍可参与评论。');
       renderComments(comments);
     }
   };
 
   if (root && status && articleElement && commentsSection && form && formStatus && cancelReply) {
-    if (!/^[a-z0-9][a-z0-9-]*$/i.test(slug)) {
-      status.textContent = 'This article link is invalid.';
+    if (!slug) {
+      status.textContent = t('This article link is invalid.', '文章链接无效。');
     } else {
       try {
-        const post = await fetchBlogPost(root.dataset.endpoint, slug, visitorToken);
+        const post = await (postId ? fetchBlogPostById(root.dataset.endpoint, postId, locale) : fetchBlogPost(root.dataset.endpoint, slug, visitorToken));
         if (!post) {
-          status.textContent = 'Article not found.';
+          status.textContent = t('Article not found.', '未找到文章。');
         } else {
           if (root.dataset.prerendered !== 'true') {
-            const title = plainText(post.title) || 'Article';
+            const title = plainText(post.title) || copy.article;
             articleElement.querySelector('[data-article-title]').textContent = title;
-            articleElement.querySelector('[data-article-categories]').textContent = (post.categories?.nodes || []).map(category => category.name).join(' · ') || 'The Belaro Precision journal';
+            articleElement.querySelector('[data-article-categories]').textContent = (post.categories?.nodes || []).map(category => category.name).join(' · ') || copy.journal;
             const category = articleBreadcrumbCategory(post.categories?.nodes);
             const categoryBreadcrumb = articleElement.querySelector('[data-breadcrumb-category]');
             const categoryLink = categoryBreadcrumb.querySelector('a');
             categoryBreadcrumb.hidden = !category;
             if (category) {
-              categoryLink.href = categoryPath(category.slug);
+              categoryLink.href = categoryPath(category.slug, locale);
               categoryLink.textContent = category.name;
             }
             const date = articleElement.querySelector('[data-article-date]');
             if (post.date && !Number.isNaN(Date.parse(post.date))) {
               date.dateTime = post.date;
-              date.textContent = new Intl.DateTimeFormat('en', { dateStyle: 'long' }).format(new Date(post.date));
+              date.textContent = new Intl.DateTimeFormat(htmlLanguage(locale), { dateStyle: 'long' }).format(new Date(post.date));
             }
             const image = articleElement.querySelector('[data-article-image]');
             const imageUrl = post.featuredImage?.node?.sourceUrl;
@@ -348,7 +357,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
             if (submitting || (siteKey && !verificationToken)) return;
             submitting = true;
             updateSubmit();
-            formStatus.textContent = 'Submitting comment...';
+            formStatus.textContent = t('Submitting comment...', '正在提交评论…');
             const values = new FormData(form);
             try {
               await submitBlogComment(root.dataset.endpoint, {
@@ -365,9 +374,9 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
               form.elements.author.value = savedName;
               form.elements.authorEmail.value = savedEmail;
               clearReplyTarget();
-              formStatus.textContent = 'Your comment was submitted and may be awaiting moderation.';
+              formStatus.textContent = t('Your comment was submitted and may be awaiting moderation.', '评论已提交，可能需要审核后展示。');
             } catch (error) {
-              formStatus.textContent = error instanceof Error ? error.message : 'Comment submission failed. Please try again.';
+              formStatus.textContent = locale !== 'zh-cn' && error instanceof Error ? error.message : t('Comment submission failed. Please try again.', '评论提交失败，请稍后重试。');
               return;
             } finally {
               verificationToken = '';
@@ -376,21 +385,21 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
               updateSubmit();
             }
             try {
-              const refreshed = await fetchBlogPost(root.dataset.endpoint, slug, visitorToken);
+              const refreshed = await (postId ? fetchBlogPostById(root.dataset.endpoint, postId, locale) : fetchBlogPost(root.dataset.endpoint, slug, visitorToken));
               if (refreshed) {
                 renderComments(refreshed.comments);
                 void loadVotes(refreshed.comments);
               }
             } catch {
-              formStatus.textContent = 'Your comment was submitted and may be awaiting moderation. The comment list could not be refreshed.';
+              formStatus.textContent = t('Your comment was submitted and may be awaiting moderation. The comment list could not be refreshed.', '评论已提交，可能需要审核；评论列表暂未刷新。');
             }
           });
           cancelReply.addEventListener('click', clearReplyTarget);
         }
       } catch {
         status.textContent = root.dataset.prerendered === 'true'
-          ? 'The discussion could not be loaded. The article is still available below.'
-          : 'This article is temporarily unavailable. Please try again later.';
+          ? t('The discussion could not be loaded. The article is still available below.', '评论暂未加载，您仍可阅读下方文章。')
+          : t('This article is temporarily unavailable. Please try again later.', '文章暂不可用，请稍后重试。');
       }
     }
   }

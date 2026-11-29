@@ -2,7 +2,7 @@
 import { sanitizeBlogHtml } from '../lib/blog-html.mjs';
 import FixedBackground from './FixedBackground.astro';
 
-const { blocks = [] } = Astro.props;
+const { blocks = [], locale = 'en-us' } = Astro.props;
 const option = value => Array.isArray(value) ? value[0] : value;
 const safeUrl = (value, image = false) => {
   if (typeof value !== 'string' || !value.trim()) return undefined;
@@ -28,7 +28,7 @@ for (const block of blocks) {
   const widthClass = width === 'wide' ? 'article-block--wide' : width === 'full_width' ? 'article-block--full-width' : undefined;
   return (
     <>
-      {type === 'ArticleContentContentBlocksFixedBackgroundLayout' && <FixedBackground block={block} />}
+      {type === 'ArticleContentContentBlocksFixedBackgroundLayout' && <FixedBackground block={block} locale={locale} />}
       {type === 'ArticleContentContentBlocksRichTextLayout' && <div class:list={['rich-text', 'article-block', widthClass]} set:html={sanitizeBlogHtml(block.content)} />}
       {type === 'ArticleContentContentBlocksHeadingLayout' && <Heading class:list={['article-block', widthClass]}>{block.text}</Heading>}
       {type === 'ArticleContentContentBlocksImageLayout' && imageUrl && (

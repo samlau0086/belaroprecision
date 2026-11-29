@@ -1,14 +1,6 @@
 ---
 import BlogListing from '../../components/BlogListing.astro';
-import { gravityForms } from '../../config';
-import { blogCategories, fetchPublishedBlogPosts } from '../../lib/blog.mjs';
-
-export async function getStaticPaths() {
-  const posts = await fetchPublishedBlogPosts(gravityForms.graphqlUrl);
-  const categories = blogCategories(posts);
-  return categories.map(category => ({ params: { slug: category.slug }, props: { posts, categories, category } }));
-}
-
-const { posts, categories, category } = Astro.props;
+import { blogStaticPaths } from '../../lib/blog-routes';
+export async function getStaticPaths() { return blogStaticPaths('en-us', 'category'); }
 ---
-<BlogListing posts={posts} categories={categories} category={category} />
+<BlogListing {...Astro.props} />

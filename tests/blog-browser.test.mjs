@@ -69,6 +69,7 @@ test('Blog 列表、本站详情、层级回复与评论投票', { timeout: 60_0
       } else {
         await route.fulfill({ json: { data: { post: {
           databaseId: 10,
+          status: 'publish', language: { code: 'en-us' },
           slug: 'hello-world',
           title: 'CNC Guide',
           content: '<h2>Drawing review</h2><p>Confirm the current revision.</p><img src="javascript:alert(1)" onerror="alert(2)"><script>alert(3)</script>',

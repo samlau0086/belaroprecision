@@ -1,3 +1,5 @@
+import { normalizeBlogLocale, normalizeBlogSlug, localizedBlogPath } from './blog-i18n.mjs';
+
 export const blogQuery = `
   query BlogIndex {
     categories(first: 100) {
@@ -37,7 +39,7 @@ export const articleContentFields = `
 export const blogPostQuery = `
   query BlogPost($slug: ID!) {
     post(id: $slug, idType: SLUG) {
-      databaseId slug title content excerpt date modified
+      databaseId slug title content excerpt date modified status language { code }
       featuredImage { node { sourceUrl altText } }
       categories { nodes { databaseId name slug } }
       comments(first: 100) {
@@ -58,12 +60,12 @@ export const blogVotesQuery = `
   }
 `;
 
-export function articlePath(slug) {
-  return `/post/${encodeURIComponent(String(slug))}/`;
+export function articlePath(slug, locale = 'en-us') {
+  return localizedBlogPath('post', slug, locale);
 }
 
-export function categoryPath(slug) {
-  return `/category/${encodeURIComponent(String(slug))}/`;
+export function categoryPath(slug, locale = 'en-us') {
+  return localizedBlogPath('category', slug, locale);
 }
 
 export function articleBreadcrumbCategory(categories) {
@@ -79,25 +81,36 @@ export function blogCategories(posts) {
   return [...new Map(posts.flatMap(post => post.categories?.nodes || []).filter(category => category.slug).map(category => [category.databaseId, category])).values()];
 }
 
-export async function fetchPublishedBlogPosts(endpoint, fetchImpl = fetch) {
+export async function fetchPublishedBlogPosts(endpoint, fetchImpl = fetch, locale = 'en-us') {
+  if (!['en-us', 'zh-cn'].includes(locale)) throw new Error('不支持的 Blog 语言');
   const posts = [];
   let after = null;
   do {
     const data = await requestGraphQL(endpoint, `
-      query BlogStaticPosts($after: String) {
-        posts(first: 100, after: $after, where: { status: PUBLISH }) {
+      query BlogStaticPosts($after: String, $language: String!) {
+        posts(first: 100, after: $after, where: { status: PUBLISH, language: $language }) {
           nodes {
-            databaseId slug title content excerpt date modified
+            databaseId slug title content excerpt date modified status
+            language { code }
+            translations { databaseId }
             featuredImage { node { sourceUrl altText } }
-            categories { nodes { databaseId name slug } }
+            categories { nodes { databaseId name slug language { code } translations { databaseId } } }
             ${articleContentFields}
           }
           pageInfo { hasNextPage endCursor }
         }
       }
-    `, { after }, fetchImpl);
+    `, { after, language: locale }, fetchImpl);
     if (!Array.isArray(data?.posts?.nodes) || !data.posts.pageInfo) throw new Error('WordPress article routes are incomplete');
-    posts.push(...data.posts.nodes);
+    for (const post of data.posts.nodes) {
+      if (normalizeBlogLocale(post.language?.code) !== locale || post.status?.toLowerCase() !== 'publish') {
+        throw new Error('WordPress 返回了语言不符或非公开文章，构建已停止');
+      }
+      const categories = (post.categories?.nodes || [])
+        .filter(item => normalizeBlogLocale(item.language?.code) === locale)
+        .map(item => ({ ...item, slug: normalizeBlogSlug(item.slug), locale }));
+      posts.push({ ...post, slug: normalizeBlogSlug(post.slug), locale, categories: { nodes: categories } });
+    }
     if (!data.posts.pageInfo.hasNextPage) break;
     const next = data.posts.pageInfo.endCursor;
     if (!next || next === after) throw new Error('WordPress article pagination did not advance');
@@ -149,15 +162,18 @@ export async function fetchBlogData(endpoint, fetchImpl = fetch) {
 
 export async function fetchBlogPost(endpoint, slug, visitorToken, fetchImpl = fetch) {
   const normalizedSlug = String(slug || '').trim();
-  if (!/^[a-z0-9][a-z0-9-]*$/i.test(normalizedSlug)) throw new Error('A valid article slug is required');
+  try { normalizeBlogSlug(normalizedSlug); } catch { throw new Error('A valid article slug is required'); }
   const data = await requestGraphQL(endpoint, blogPostQuery, { slug: normalizedSlug }, fetchImpl);
   if (!data?.post) return null;
+  // 旧查询参数入口仅兼容英文，不把中文正文渲染到英文 URL 下。
+  if (normalizeBlogLocale(data.post.language?.code) !== 'en-us' || data.post.status?.toLowerCase() !== 'publish') return null;
   if (!Array.isArray(data.post.comments?.nodes)) throw new Error('WordPress comment response is incomplete');
   return { ...data.post, comments: data.post.comments.nodes };
 }
 
-export async function fetchBlogVotes(endpoint, slug, visitorToken, fetchImpl = fetch) {
-  const data = await requestGraphQL(endpoint, blogVotesQuery, { slug, visitorToken }, fetchImpl);
+export async function fetchBlogVotes(endpoint, slug, visitorToken, fetchImpl = fetch, postId) {
+  const query = postId ? blogVotesQuery.replace('idType: SLUG', 'idType: DATABASE_ID') : blogVotesQuery;
+  const data = await requestGraphQL(endpoint, query, { slug: postId ? String(postId) : slug, visitorToken }, fetchImpl);
   if (!Array.isArray(data?.post?.belaroCommentVotes)) throw new Error('WordPress voting is unavailable');
   return data.post.belaroCommentVotes;
 }
@@ -226,4 +242,32 @@ export function buildCommentTree(comments = []) {
 
 export function plainText(value = '') {
   return String(value).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#039;|&apos;/gi, "'").replace(/\s+/g, ' ').trim();
+}
+
+// 同一次静态构建共享两种语言的快照，失败时不缓存错误或回退为混合语言。
+const catalogCache = new Map();
+export function fetchBlogCatalog(endpoint) {
+  if (!catalogCache.has(endpoint)) {
+    const promise = Promise.all([
+      fetchPublishedBlogPosts(endpoint, fetch, 'en-us'),
+      fetchPublishedBlogPosts(endpoint, fetch, 'zh-cn'),
+    ]).then(groups => groups.flat());
+    catalogCache.set(endpoint, promise);
+    promise.catch(() => catalogCache.delete(endpoint));
+  }
+  return catalogCache.get(endpoint);
+}
+
+// 详情页评论按构建时确定的文章 ID 读取，防止同 slug 多语言串页。
+export async function fetchBlogPostById(endpoint, id, locale, fetchImpl = fetch) {
+  if (!Number.isSafeInteger(Number(id)) || Number(id) < 1) throw new Error('文章 ID 无效');
+  const query = blogPostQuery.replace('idType: SLUG', 'idType: DATABASE_ID');
+  const data = await requestGraphQL(endpoint, query, { slug: String(id) }, fetchImpl);
+  const post = data?.post;
+  if (!post) return null;
+  if (Number(post.databaseId) !== Number(id) || normalizeBlogLocale(post.language?.code) !== locale || post.status?.toLowerCase() !== 'publish') {
+    throw new Error('文章语言或公开状态不符');
+  }
+  if (!Array.isArray(post.comments?.nodes)) throw new Error('WordPress comment response is incomplete');
+  return { ...post, comments: post.comments.nodes };
 }

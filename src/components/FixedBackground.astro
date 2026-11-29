@@ -1,5 +1,6 @@
 ---
 interface Props {
+  locale?: string;
   block: {
     heading?: string;
     description?: string;
@@ -13,7 +14,7 @@ interface Props {
   };
 }
 
-const { block } = Astro.props;
+const { block, locale = 'en-us' } = Astro.props;
 const option = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
 const safeUrl = (value: string | undefined, asset = false) => {
   if (!value?.trim()) return undefined;
@@ -27,7 +28,7 @@ const minHeight = Number.isFinite(height) && height >= 100 && height <= 2000 ? h
 const backgroundUrl = safeUrl(block.backgroundImage?.node?.sourceUrl, true);
 const isDocument = option(block.buttonType) === 'document';
 const buttonUrl = safeUrl(isDocument ? block.document?.node?.mediaItemUrl : block.link?.url, isDocument);
-const buttonLabel = block.buttonLabel?.trim() || (isDocument ? 'Download document' : block.link?.title?.trim());
+const buttonLabel = block.buttonLabel?.trim() || (isDocument ? (locale === 'zh-cn' ? '下载文档' : 'Download document') : block.link?.title?.trim());
 const newTab = !isDocument && block.link?.target === '_blank';
 ---
 

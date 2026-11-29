@@ -63,6 +63,7 @@ export async function buildMarkdown(pages, dir, site) {
     seenPaths.add(path);
     const canonical = path.endsWith('/') ? path : `${path}/`;
     const html = await readFile(new URL(`.${canonical}index.html`, dir), 'utf8');
+    if (/<meta\s+name="robots"\s+content="[^"]*noindex/i.test(html)) continue;
     const filename = `${index}.md`;
     await writeFile(new URL(filename, output), pageMarkdown(html, new URL(canonical, site).href));
     const target = `/_agent-markdown/${filename}`;

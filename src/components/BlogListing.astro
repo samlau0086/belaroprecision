@@ -1,12 +1,15 @@
 ---
+import BlogLanguageSwitch from './BlogLanguageSwitch.astro';
+import { blogCopy, blogIndexPath, htmlLanguage, normalizeBlogSlug } from '../lib/blog-i18n.mjs';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Header from './Header.astro';
 import Footer from './Footer.astro';
 import { articlePath, categoryPath, plainText } from '../lib/blog.mjs';
 import '../styles/blog-heading.css';
 
-const { posts, categories, category } = Astro.props;
-const displayedPosts = category ? posts.filter(post => (post.categories?.nodes || []).some(item => item.slug === category.slug)) : posts.slice(0, 12);
+const { posts, categories, category, locale = 'en-us', alternates = [] } = Astro.props;
+const copy = blogCopy[locale];
+const displayedPosts = category ? posts.filter(post => (post.categories?.nodes || []).some(item => item.slug === category.slug)) : posts;
 const imageUrl = post => {
   try {
     const url = new URL(post.featuredImage?.node?.sourceUrl);
@@ -15,50 +18,51 @@ const imageUrl = post => {
 };
 ---
 
-<BaseLayout title={category ? `${category.name} | Blog | Belaro Precision` : 'Blog | Belaro Precision'} description={category ? `Explore ${category.name} articles from Belaro Precision.` : 'Insights, updates, and practical guides from Belaro Precision.'}>
+<BaseLayout lang={htmlLanguage(locale)} alternates={alternates} noindex={!posts.length} title={category ? `${category.name} | ${copy.blog} | Belaro Precision` : `${copy.blog} | Belaro Precision`} description={category ? `${category.name} — ${copy.description}` : copy.description}>
   <Header />
   <main class="blog-page" data-blog-root>
     <section class="blog-heading" aria-labelledby="blog-title">
       <div class="heading-inner">
-        <nav class="blog-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span>/</span><span aria-current="page">Blog</span></nav>
-        <p class="blog-eyebrow">The Belaro Precision journal</p>
-        <h1 id="blog-title">{category ? category.name : 'Blog'}</h1>
-        <p class="blog-intro">Ideas, insights, and a closer look at precision manufacturing.</p>
+        <nav class="blog-breadcrumb" aria-label={copy.breadcrumb}><a href="/">{copy.home}</a><span>/</span>{category ? <><a href={blogIndexPath(locale)}>{copy.blog}</a><span>/</span><span aria-current="page">{category.name}</span></> : <span aria-current="page">{copy.blog}</span>}</nav>
+        <BlogLanguageSwitch locale={locale} alternates={alternates} />
+        <p class="blog-eyebrow">{copy.journal}</p>
+        <h1 id="blog-title">{category ? category.name : copy.blog}</h1>
+        <p class="blog-intro">{copy.intro}</p>
       </div>
     </section>
-    <section class="blog-content" aria-label="Articles">
-      <div class="blog-toolbar"><h2>Latest articles</h2><span data-blog-count>{displayedPosts.length} {displayedPosts.length === 1 ? 'article' : 'articles'}</span></div>
-      {categories.length > 0 && <div class="blog-filters" data-blog-filters role="group" aria-label="Filter by category">
-        <a href="/blog/" data-category-filter="" aria-current={!category ? 'page' : undefined}>All articles</a>
-        {categories.map(item => <a href={categoryPath(item.slug)} data-category-filter={item.slug} aria-current={category?.slug === item.slug ? 'page' : undefined}>{item.name}</a>)}
+    <section class="blog-content" aria-label={copy.blog}>
+      <div class="blog-toolbar"><h2>{copy.latest}</h2><span data-blog-count>{copy.articles(displayedPosts.length)}</span></div>
+      {categories.length > 0 && <div class="blog-filters" data-blog-filters role="group" aria-label={copy.filter}>
+        <a href={blogIndexPath(locale)} data-category-filter="" aria-current={!category ? 'page' : undefined}>{copy.all}</a>
+        {categories.map(item => <a href={categoryPath(item.slug, locale)} data-category-filter={item.slug} aria-current={category?.slug === item.slug ? 'page' : undefined}>{item.name}</a>)}
       </div>}
-      <p class="blog-status" data-blog-status role="status" aria-live="polite">{displayedPosts.length ? '' : 'No articles yet.'}</p>
+      <p class="blog-status" data-blog-status role="status" aria-live="polite">{displayedPosts.length ? '' : copy.empty}</p>
       <div class="blog-grid" data-blog-grid>
         {displayedPosts.map(post => {
           const image = imageUrl(post);
-          const title = plainText(post.title) || 'Article';
-          const validSlug = /^[a-z0-9][a-z0-9-]*$/i.test(post.slug || '');
+          const title = plainText(post.title) || copy.article;
+          const validSlug = Boolean(normalizeBlogSlug(post.slug));
           const validDate = post.date && !Number.isNaN(Date.parse(post.date));
           return <article class="blog-card" data-blog-card data-categories={(post.categories?.nodes || []).map(category => category.slug).join(',')}>
-            {validSlug && <a class:list={['blog-card-media', { 'is-fallback': !image }]} href={articlePath(post.slug)} tabindex="-1" aria-hidden="true"><img src={image || '/images/machined-parts/machined-block-main.webp'} alt={image ? post.featuredImage.node.altText || '' : ''} loading="lazy" /></a>}
+            {validSlug && <a class:list={['blog-card-media', { 'is-fallback': !image }]} href={articlePath(post.slug, locale)} tabindex="-1" aria-hidden="true"><img src={image || '/images/machined-parts/machined-block-main.webp'} alt={image ? post.featuredImage.node.altText || '' : ''} loading="lazy" /></a>}
             <div class="blog-card-body">
               <p class="blog-card-category">{(post.categories?.nodes || []).map(category => category.name).join(' · ')}</p>
-              <h2>{validSlug ? <a href={articlePath(post.slug)}>{title}</a> : title}</h2>
-              {validDate && <time class="blog-card-date" datetime={post.date}>{new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(post.date))}</time>}
+              <h2>{validSlug ? <a href={articlePath(post.slug, locale)}>{title}</a> : title}</h2>
+              {validDate && <time class="blog-card-date" datetime={post.date}>{new Intl.DateTimeFormat(htmlLanguage(locale), { dateStyle: 'medium' }).format(new Date(post.date))}</time>}
               <p class="blog-card-excerpt">{plainText(post.excerpt)}</p>
-              {validSlug && <a class="blog-card-read" href={articlePath(post.slug)} aria-label={`Read article: ${title}`}>Read article<span aria-hidden="true">↗</span></a>}
+              {validSlug && <a class="blog-card-read" href={articlePath(post.slug, locale)} aria-label={`${copy.read}: ${title}`}>{copy.read}<span aria-hidden="true">↗</span></a>}
             </div>
           </article>;
         })}
       </div>
     </section>
   </main>
-  <Footer />
+  <Footer locale={locale} />
 </BaseLayout>
 
 <script>
   const url = new URL(window.location.href);
-  const category = url.pathname === '/blog/' && url.searchParams.get('category');
+  const category = ['/blog/', '/zh-cn/blog/'].includes(url.pathname) && url.searchParams.get('category');
   if (category) {
     const link = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-category-filter]')).find(item => item.dataset.categoryFilter === category);
     if (link) {

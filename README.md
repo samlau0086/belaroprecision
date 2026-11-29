@@ -2,7 +2,7 @@
 
 ## 1. 项目简介与当前状态
 
-面向工业 OEM 客户的响应式英文 B2B 网站，使用 Astro 和原生 CSS，包含企业展示页面和 RFQ（询价）表单。开发文档使用简体中文，网站页面仍使用英文。
+面向工业 OEM 客户的响应式 B2B 网站，使用 Astro 和原生 CSS，包含企业展示页面和 RFQ（询价）表单。开发文档使用简体中文，网站主体使用英文，Blog 支持英文与简体中文。
 
 网站采用静态输出；构建时通过 GraphQL 从独立 WordPress 服务生成 Blog 文章列表和详情页，浏览器读取公开评论和投票，并通过同一端点提交询价与评论。当前仓库不包含完整 WordPress 站点、数据库或后台管理系统，仅包含配套 MU 插件；Blog 投票插件会在 WordPress 数据库中创建独立评论投票表。制造、报价、检验和交付流程属于页面介绍内容，不代表本仓库实现了相应业务系统，也不构成对企业实际能力的验证。
 
@@ -79,7 +79,7 @@
 | `/quality/` | 图纸与材料确认、公差可行性、检测方法与环节、文件范围、首件/抽检/全检约定、偏差处理、包装标识七项质量说明；设备与文件能力按项目核实，没有在线检验管理功能 |
 | `/about/` | 法定英文名称、沙井所在地、业务身份、自有加工与外协范围、车间/设备/团队资料说明、OEM 订单配合、外协管理约定、邮箱与 WhatsApp、质量评审与 FAQ |
 | `/contact/` | 询价字段、国家搜索、电话区号、材料自定义输入、单附件上传、Turnstile 与 GraphQL 提交 |
-| `/blog/` | 构建时生成最多 12 篇已发布文章的列表及分类链接 |
+| `/blog/` | 构建时生成全部已发布英文文章的列表及分类链接；中文入口 `/zh-cn/blog/` |
 | `/category/<slug>/` | 构建时生成分类归档，展示该分类全部已发布文章 |
 | `/post/<slug>/` | 构建时按 WordPress slug 生成可索引的文章标题、摘要、Canonical 与安全清理后的正文；浏览器读取最多 100 条公开评论及独立投票汇总，支持层级回复和 up/down vote |
 | `/blog/article/<slug>/`、`/blog/article/?slug=...` | 旧文章链接兼容入口，分别通过服务器重定向或浏览器替换至新路径 |
@@ -387,7 +387,7 @@ PUBLIC_GTM_ID=
 - `uploadsEnabled`：当前为 `true`；部署时须先安装 WPGraphQL Upload，并确认存在 `fileUploadValues` 输入。
 - `turnstileSiteKey`：来自 `PUBLIC_TURNSTILE_SITE_KEY`，只能使用公开 Site Key。
 
-Blog 列表在构建期读取已发布文章，最多展示前 12 篇；分类归档展示对应分类的全部已发布文章。列表、分类归档和文章详情均生成静态 HTML，访问时不请求列表 GraphQL。构建过程为每个文章和已使用的分类分别生成 `/post/<slug>/`、`/category/<slug>/`，并写入 Canonical、Sitemap 和 Agent Markdown。新增、删除或修改 WordPress 文章及分类后必须重新构建发布，构建环境也必须能访问 GraphQL；枚举失败会阻断构建，避免发布缺失文章的站点。
+Blog 在构建期按 WPML `en-us` / `zh-cn` 分别分页读取全部已发布文章，英中列表与分类隔离，不再截取前 12 篇。英文 `/blog/`、`/post/<slug>/`、`/category/<slug>/` 保持不变；中文使用 `/zh-cn/blog/`、`/zh-cn/post/<slug>/`、`/zh-cn/category/<slug>/`。列表、分类和正文均生成静态 HTML，语言切换按 WPML 关联 ID 指向实际生成的公开版本，缺译禁用，不回退英文。设置各语言 Canonical、hreflang、HTML lang 和 Open Graph locale，接入 Sitemap 与 Agent Markdown；空语言列表 noindex 且不加入 Sitemap。新增、修改、删除文章、分类或发布状态后必须重建发布；请求失败或返回语言/状态不符会停止构建。详细操作、范围和验收见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。这是 Blog 国际化，不包含全站导航与业务页面翻译。
 
 文章详情的面包屑按分类名称字母顺序选择首个分类并链接到其归档；首个分类为 Uncategorized 或无有效分类时，直接返回 Blog。
 
@@ -639,15 +639,17 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 ### Blog 后台 Agent 翻译（2026 年 11 月 28 日）
 
-2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。需要左右对照维护的文章计划采用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 修改。当前 JSON CLI 不支持 XLIFF，也不会同步编辑器任务；已收到真实导出包，并生成文章 51 对应任务 5 的单独中文 XLIFF，其余商城任务未处理，尚待测试环境导入及 CTE 验证。保留现有中文草稿，不自动切换全站设置或取消任务；试点文章迁移后不再与 JSON `save` 交替写入。
+2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。使用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 左右对照修改。当前 JSON CLI 不支持 XLIFF，也不会同步编辑器任务；已生成文章 51 对应任务 5 的单独中文 XLIFF，其余商城任务未处理。用户已确认导入及 CTE 回填可用，这不代替逐字段发布审核；本轮前端开发未再次操作后台。迁移后的同一篇文章不再与 JSON `save` 交替写入，不自动切换全站设置或取消任务。
 
 新增 [Blog 翻译部署与操作指南](docs/BLOG-TRANSLATION.md)：通过专用 MU 插件 REST 接口和本地 Node 脚本，把英文文章、分类及 ACF `content_blocks` 中的白名单文字交给 Agent 翻译，再建立 WPML 简体中文关联。无需 GraphQL 写入或新增模型 API Key。文章仅写中文草稿，分类没有草稿状态；优先翻译父分类和文章依赖分类。接口限制权限、校验版本和数字序列、不覆盖人工译文或已发布译文，并对 ACF 写入回读校验。
 
 本地使用 `.env.translation` 中的 `WP_TRANSLATION_URL`（WordPress 站点根地址）、`WP_TRANSLATION_USER`、`WP_TRANSLATION_APP_PASSWORD`；通过 `node --env-file=.env.translation scripts/blog-translation.mjs config` 检查。变量只用于本地私密脚本，不使用 `PUBLIC_`、不注入前端或镜像；脚本不自动读取环境文件。翻译文件统一放入已忽略的 `translation-work/`。角色授权、Application Password、插件部署与 ACFML 配置详见指南，插件不会自动授予权限。
 
-用户已部署初版；只读联调确认站点默认英文代码为 `en-us`，初版硬编码 `en` 导致配置接口返回 409。当前代码兼容 `en` / `en-us`，按实际默认代码校验原文并建立译文来源关联，不改动已有 WPML 语言配置；中文目标代码仍按 locale 自动识别。**此次修复需重新部署 MU 插件并使用更新后的本地脚本，尚未完成真实 WordPress/WPML/ACFML 写入验收**。部署后先运行 `config`，再重新导出翻译包，详见操作指南。前端语言路由、切换及 GraphQL 语言过滤尚未实现，不要发布中文文章，以免现有静态构建混入中文内容。服务端不提供跨插件事务回滚，部分失败应先核对后台并重新导出，不自动重试。
+站点默认英文代码为 `en-us`；历史初版硬编码 `en` 导致配置接口返回 409，当前代码已兼容并保留实际来源代码，中文目标代码按 locale 自动识别。用户已完成后续翻译及 CTE 回填操作；后台部署和全字段验收仍以实际环境为准。前端现已实现语言路由、切换及 GraphQL 显式过滤，维护者可在审核后手动发布中文文章，再成功构建部署，详见 [前端发布步骤](docs/BLOG-I18N.md#3-后台操作与发布)。本轮不自动发布后台内容。REST 服务端不提供跨插件事务回滚，部分失败先核对后台并重新导出，不自动重试。
 
 ## 10. 测试与质量检查
+
+2026 年 11 月 29 日 Blog 多语言前端验证：`node --test tests/blog.test.mjs tests/blog-i18n.test.mjs tests/blog-acf.test.mjs` 的 17 项通过；子进程另有全站布局 2 项、Agent 发现与 Markdown 4 项通过，真实 Nginx HTTP 1 项跳过。隔离模拟构建生成 34 页，覆盖八种宽度共 272 次字号与溢出检查，以及中文列表、分类、详情、语言互切、无 JavaScript 和中文评论 ID。真实 `npm run build` 因 WordPress GraphQL 连接超时未完成；另一公开只读查询的英中已发布文章均为空，不能视为真实内容验收通过。本轮未部署或发布后台文章，完整边界及上线步骤见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。
 
 ### Blog 翻译接口验证（2026 年 11 月 28 日）
 

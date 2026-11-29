@@ -6,12 +6,12 @@ import BackToTop from '../components/BackToTop.astro';
 import WhatsAppFloat from '../components/WhatsAppFloat.astro';
 import LiveChat from '../components/LiveChat.astro';
 import AdAttribution from '../components/AdAttribution.astro';
-const { title = 'Precision CNC Machining for OEM Manufacturers', description = site.description, canonical, noindex = false } = Astro.props;
+const { title = 'Precision CNC Machining for OEM Manufacturers', description = site.description, canonical, noindex = false, lang = 'en', alternates = [] } = Astro.props;
 const pageTitle = title.includes('Belaro Precision') ? title : `${title} | Belaro Precision`;
 const canonicalUrl = canonical ?? new URL(Astro.url.pathname, site.domain).toString();
 ---
 <!doctype html>
-<html lang="en">
+<html lang={lang}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -19,6 +19,12 @@ const canonicalUrl = canonical ?? new URL(Astro.url.pathname, site.domain).toStr
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     {!noindex && <link rel="canonical" href={canonicalUrl} />}
+    {!noindex && alternates.map(item => <link rel="alternate" hreflang={item.locale === 'zh-cn' ? 'zh-CN' : 'en-US'} href={new URL(item.href, site.domain).href} />)}
+    {!noindex && alternates.find(item => item.locale === 'en-us') && <link rel="alternate" hreflang="x-default" href={new URL(alternates.find(item => item.locale === 'en-us').href, site.domain).href} />}
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:locale" content={lang === 'zh-CN' ? 'zh_CN' : 'en_US'} />
     {noindex && <meta name="robots" content="noindex, follow" />}
     <meta name="theme-color" content="#101f35" />
     <script is:inline>window.dataLayer = window.dataLayer || [];</script>

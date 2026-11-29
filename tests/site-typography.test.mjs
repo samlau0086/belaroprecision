@@ -70,7 +70,11 @@ test('全站文字至少 16px，桌面和移动端均无横向溢出', async () 
           return size < 16 ? [{ tag: el.tagName, class: el.className, text: el.textContent.trim().slice(0, 70), size }] : [];
         }));
         assert.deepEqual(violations, [], `${width}px /${path} 存在小于 16px 的文字`);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px /${path} 横向溢出`);
+        const overflow = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(el => {
+          const bounds = el.getBoundingClientRect();
+          return bounds.width > 0 && (bounds.right > innerWidth + 1 || bounds.left < -1);
+        }).map(el => ({ tag: el.tagName, class: el.className, text: el.textContent.slice(0, 80) })));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px /${path} 横向溢出 ${JSON.stringify(overflow)}`);
       }
     }
     console.log(`已验证 ${pages.length} 个 HTML 页面、8 种宽度，共 ${pages.length * 8} 次字号与溢出检查`);

@@ -137,9 +137,9 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
-      const { query } = JSON.parse(body);
+      const { query, variables } = JSON.parse(body);
       const data = query.includes('BlogStaticPosts')
-        ? { posts: { nodes: posts, pageInfo: { hasNextPage: false, endCursor: null } } }
+        ? { posts: { nodes: variables.language === 'zh-cn' ? chinesePosts : posts, pageInfo: { hasNextPage: false, endCursor: null } } }
         : { posts: { nodes: posts }, categories: { nodes: [] } };
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data }));
     });
@@ -147,6 +147,20 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
   const categorySlugs = ['dfm-engineering', 'cnc-machining'];
   posts.forEach((post, index) => { post.categories.nodes.push({ databaseId: index + 3, name: `Category ${index + 1}`, slug: categorySlugs[index] }); });
   posts[0].categories.nodes.unshift({ databaseId: 8, name: 'Z category', slug: 'z-category' });
+  posts.forEach(post => {
+    post.status = 'publish'; post.language = { code: 'en-us' };
+    post.categories.nodes.forEach(category => { category.language = { code: 'en-us' }; });
+  });
+  posts[0].translations = [{ databaseId: 101 }, { databaseId: 999 }];
+  posts[0].categories.nodes[1].translations = [{ databaseId: 103 }];
+  const chinesePosts = [{
+    ...posts[0], databaseId: 101, slug: encodeURIComponent('精密加工指南'), title: '精密加工指南',
+    content: '<p>中文正文</p>', excerpt: '中文摘要', language: { code: 'zh-cn' },
+    translations: [{ databaseId: 1 }],
+    categories: { nodes: [{ databaseId: 103, slug: encodeURIComponent('工程技术'), name: '工程技术',
+      language: { code: 'zh-cn' }, translations: [{ databaseId: 3 }] }] },
+    articleContent: { contentBlocks: [{ __typename: type('RichText'), content: '<p>中文模块正文</p><script>bad()</script>' }] },
+  }];
   const output = await mkdtemp(join(tmpdir(), 'belaro-acf-test-'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -170,6 +184,15 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     const typographyCode = await new Promise((resolve, reject) => { typography.on('error', reject); typography.on('close', resolve); });
     assert.equal(typographyCode, 0, typographyLog);
     t.diagnostic(typographyLog);
+    const discoveryEnv = { ...process.env, SITE_DIST: output };
+    delete discoveryEnv.NODE_TEST_CONTEXT;
+    const discovery = spawn(process.execPath, ['--test', 'tests/agent-discovery.test.mjs', 'tests/agent-markdown.test.mjs'], { cwd: process.cwd(), env: discoveryEnv });
+    let discoveryLog = '';
+    discovery.stdout.on('data', chunk => { discoveryLog += chunk; });
+    discovery.stderr.on('data', chunk => { discoveryLog += chunk; });
+    const discoveryCode = await new Promise((resolve, reject) => { discovery.on('error', reject); discovery.on('close', resolve); });
+    assert.equal(discoveryCode, 0, discoveryLog);
+    t.diagnostic(discoveryLog);
     const html = await readFile(join(output, 'post/acf-test/index.html'), 'utf8');
     assert.match(html, /rel="canonical" href="https:\/\/belaroprecision.com\/post\/acf-test\/"/);
     assert.match(html, /href="\/category\/dfm-engineering\/"[^>]*>Category 1<\/a>/);
@@ -196,6 +219,21 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     assert.match(sitemap, /\/category\/dfm-engineering\//);
     assert.match(sitemap, /\/post\/acf-test\//);
     assert.doesNotMatch(sitemap, /\/blog\/article\//);
+    const chinesePath = 'zh-cn/post/精密加工指南/index.html';
+    const chineseHtml = await readFile(join(output, chinesePath), 'utf8');
+    assert.match(chineseHtml, /lang="zh-CN"/);
+    assert.match(chineseHtml, /中文模块正文/);
+    assert.match(chineseHtml, /href="\/post\/acf-test\/"[^>]*lang="en-US"/);
+    assert.match(chineseHtml, /hreflang="en-US" href="https:\/\/belaroprecision.com\/post\/acf-test\/"/);
+    assert.match(html, /hreflang="zh-CN"/);
+    assert.doesNotMatch(legacy, /hreflang="zh-CN"/);
+    assert.match(legacy, /aria-disabled="true"[^>]*>简体中文/);
+    const chineseList = await readFile(join(output, 'zh-cn/blog/index.html'), 'utf8');
+    assert.match(chineseList, /精密加工指南/);
+    assert.doesNotMatch(chineseList, /ACF article|>Legacy<\/a>/);
+    const chineseCategory = await readFile(join(output, 'zh-cn/category/工程技术/index.html'), 'utf8');
+    assert.match(chineseCategory, /中文摘要/);
+    assert.match(sitemap, /\/zh-cn\/post\//);
     let chromium;
     try { ({ chromium } = await import('playwright')); } catch {
       t.diagnostic('未安装 Playwright，跳过浏览器验证；静态 HTML 检查已执行。');
@@ -219,6 +257,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       const baseUrl = `http://127.0.0.1:${staticServer.address().port}`;
       const errors = [];
       const graphqlRequests = [];
+      const commentTargets = [];
       page.on('pageerror', error => errors.push(error.message));
       // 隔离外部客服等脚本，避免第三方界面影响本地模块布局验证。
       await page.route('**/*', route => {
@@ -226,11 +265,20 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
         return ['127.0.0.1', 'localhost'].includes(hostname) ? route.continue() : route.abort();
       });
       await page.route('**/graphql', route => {
-        const { query } = JSON.parse(route.request().postData());
+        const { query, variables } = JSON.parse(route.request().postData());
+        const runtimePost = variables.slug === '101' ? chinesePosts[0] : posts[0];
+        if (query.includes('BlogPost') || query.includes('BlogVotes')) {
+          assert.match(query, /idType: DATABASE_ID/);
+          assert.ok(['1', '101'].includes(variables.slug));
+        }
         graphqlRequests.push(query);
+        if (query.includes('CreateBlogComment')) {
+          commentTargets.push(variables.input.commentOn);
+          return route.fulfill({ json: { data: { createComment: { success: true, comment: { databaseId: 22 } } } } });
+        }
         const data = query.includes('BlogVotes')
           ? { post: { belaroCommentVotes: [] } }
-          : { post: { ...posts[0], content: '<p>Runtime replacement</p>', comments: { nodes: [
+          : { post: { ...runtimePost, content: '<p>Runtime replacement</p>', comments: { nodes: [
             { databaseId: 21, content: '<p>Typography test comment.</p>', date: '2026-11-28T09:00:00Z', parentDatabaseId: 0, author: { node: { name: 'Reader' } } },
           ] } } };
         return route.fulfill({ json: { data } });
@@ -266,6 +314,22 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       }
       assert.deepEqual(graphqlRequests, [], '类目切换不请求 GraphQL');
+      for (const width of [320, 390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`${baseUrl}/zh-cn/blog/`);
+        await page.getByRole('link', { name: '工程技术', exact: true }).click();
+        await page.getByRole('link', { name: '精密加工指南', exact: true }).click();
+        await page.locator('[data-comments-section]:visible').waitFor();
+        assert.equal(await page.locator('#comments-title').textContent(), '评论');
+        assert.equal(await page.locator('[data-comment-count]').textContent(), '1 条评论');
+        assert.equal(await page.locator('[data-article-title]').textContent(), '精密加工指南');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        await assertMinimumFontSize(page);
+        await page.locator('.blog-languages a[lang="en-US"]').click();
+        assert.equal(new URL(page.url()).pathname, '/post/acf-test/');
+        await page.locator('.blog-languages a[lang="zh-CN"]').click();
+        assert.equal(decodeURIComponent(new URL(page.url()).pathname), '/zh-cn/post/精密加工指南/');
+      }
       const noJs = await browser.newContext({ javaScriptEnabled: false });
       const noJsPage = await noJs.newPage();
       await noJsPage.goto(`${baseUrl}/category/dfm-engineering/`);
@@ -273,7 +337,29 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       assert.equal(await noJsPage.locator('[data-blog-filters]').isVisible(), true);
       await noJsPage.goto(`${baseUrl}/post/acf-test/`);
       assert.equal(await noJsPage.locator('.fixed-background').first().evaluate(element => getComputedStyle(element, '::before').transform), 'matrix(1, 0, 0, 1, 0, 0)');
+      await noJsPage.goto(`${baseUrl}/zh-cn/blog/`);
+      await noJsPage.getByRole('link', { name: '工程技术', exact: true }).click();
+      await noJsPage.getByRole('link', { name: '精密加工指南', exact: true }).click();
+      assert.equal(await noJsPage.getByText('中文模块正文', { exact: true }).isVisible(), true);
+      assert.equal(await noJsPage.locator('.blog-languages a[lang="en-US"]').getAttribute('href'), '/post/acf-test/');
       await noJs.close();
+      await page.goto(`${baseUrl}/zh-cn/post/${encodeURIComponent('精密加工指南')}/`);
+      await page.locator('[data-comments-section]:visible').waitFor();
+      await page.locator('input[name="author"]').fill('中文读者');
+      await page.locator('input[name="authorEmail"]').fill('reader@example.com');
+      await page.locator('textarea[name="content"]').fill('仅在本地模拟接口验证中文评论。');
+      await page.getByRole('button', { name: '提交评论', exact: true }).click();
+      await page.getByText('评论已提交，可能需要审核后展示。', { exact: true }).waitFor();
+      assert.deepEqual(commentTargets, [101], '中文评论必须绑定中文文章 ID，不能写到英文原文');
+      await page.route('**/graphql', route => route.abort());
+      await page.reload();
+      await page.getByText('评论暂未加载，您仍可阅读下方文章。', { exact: true }).waitFor();
+      assert.equal(await page.getByText('中文模块正文', { exact: true }).isVisible(), true);
+      await page.unroute('**/graphql');
+      // 后续英文模块验证重新使用同一受控响应，不访问真实后台。
+      await page.route('**/graphql', route => route.fulfill({ json: { data: { post: {
+        ...posts[0], comments: { nodes: [{ databaseId: 21, content: '<p>Typography test comment.</p>', date: '2026-11-28T09:00:00Z', parentDatabaseId: 0, author: { node: { name: 'Reader' } } }] }, belaroCommentVotes: [],
+      } } } }));
       for (const width of [320, 390, 768, 1440, 2560]) {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(`http://127.0.0.1:${staticServer.address().port}/blog/`);

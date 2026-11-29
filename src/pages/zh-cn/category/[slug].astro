@@ -1,0 +1,7 @@
+---
+import BlogListing from '../../../components/BlogListing.astro';
+import { blogStaticPaths } from '../../../lib/blog-routes';
+export async function getStaticPaths() { return blogStaticPaths('zh-cn', 'category'); }
+---
+<BlogListing {...Astro.props} />
+

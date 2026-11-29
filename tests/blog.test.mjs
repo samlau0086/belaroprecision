@@ -81,6 +81,7 @@ test('文章正文查询不依赖投票插件，单独加载并合并投票', as
   let request;
   const post = {
     databaseId: 10,
+    status: 'publish', language: { code: 'en-us' },
     slug: 'cnc-guide',
     belaroCommentVotes: [{ commentId: 21, up: 2, down: 1, score: 1, viewerVote: 'up' }],
     comments: { nodes: [{ databaseId: 21, content: '<p>Helpful.</p>', parentDatabaseId: 0 }] },
@@ -112,7 +113,7 @@ test('静态文章路由分页读取全部已发布文章，并拒绝失败或�
     assert.match(query, /rows\s*\{\s*label\s+value\s*\}/);
     assert.doesNotMatch(query, /value\s*:\s*va\b/);
     cursors.push(variables.after);
-    return response({ data: { posts: { nodes: [{ slug: variables.after ? 'second' : 'first' }], pageInfo: { hasNextPage: !variables.after, endCursor: 'next' } } } });
+    return response({ data: { posts: { nodes: [{ slug: variables.after ? 'second' : 'first', status: 'publish', language: { code: 'en-us' } }], pageInfo: { hasNextPage: !variables.after, endCursor: 'next' } } } });
   });
   assert.deepEqual(cursors, [null, 'next']);
   assert.deepEqual(posts.map(post => articlePath(post.slug)), ['/post/first/', '/post/second/']);
