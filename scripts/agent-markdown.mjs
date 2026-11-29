@@ -26,7 +26,15 @@ export function pageMarkdown(html, url) {
     }
   }
   const converter = new TurndownService({ headingStyle: 'atx', bulletListMarker: '-', codeBlockStyle: 'fenced' });
+  // 空心方框没有可见文字，先补齐内容，避免被 Turndown 当作空节点丢弃。
+  for (const box of main.querySelectorAll('.blog-checklist-box')) {
+    box.textContent = box.parentElement?.getAttribute('data-checked') === 'true' ? '[x]' : '[ ]';
+  }
   converter.addRule('lineBreak', { filter: 'br', replacement: () => ' ' });
+  converter.addRule('checklistBox', {
+    filter: node => node.classList?.contains('blog-checklist-box'),
+    replacement: (_content, node) => `${node.textContent} `,
+  });
   converter.remove(['input', 'select', 'textarea']);
   return `Source: ${url}\n\n${converter.turndown(main.innerHTML)}\n`;
 }

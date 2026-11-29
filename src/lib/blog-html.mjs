@@ -1,4 +1,5 @@
 import { parseHTML } from 'linkedom';
+import { formatBlogChecklists } from './blog-checklist.mjs';
 
 // 构建期也清理 CMS 正文，避免将第三方可执行内容写入静态 HTML。
 export function sanitizeBlogHtml(source, origin = 'https://belaroprecision.com') {
@@ -27,5 +28,6 @@ export function sanitizeBlogHtml(source, origin = 'https://belaroprecision.com')
     if (element.tagName === 'A') element.setAttribute('rel', 'noopener noreferrer');
     if (element.tagName === 'IMG') element.setAttribute('loading', 'lazy');
   }
+  formatBlogChecklists(document.body);
   return document.body.innerHTML;
 }

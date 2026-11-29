@@ -113,7 +113,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
   }));
   const posts = [
     { databaseId: 1, slug: 'acf-test', title: 'ACF article', content: '<p>Legacy content</p>', excerpt: 'Example', date: '2026-01-01T00:00:00Z', categories: { nodes: [] }, articleContent: { contentBlocks: [
-      { __typename: type('RichText'), content: '<p>Rich content</p><script>bad()</script>' },
+      { __typename: type('RichText'), content: '<p>Rich content</p><script>bad()</script><ul><li>[ ] Review tool access and drawing requirements before releasing the design for machining.</li><li>[x] Material confirmed</li><li>[X] Dimensions reviewed</li></ul>' },
       { __typename: type('Heading'), text: 'Section heading', level: 'h3' },
       { __typename: type('Image'), image: { node: { sourceUrl: 'https://example.com/image.jpg', altText: 'Machined part' } }, caption: 'Image caption', width: 'wide' },
       { __typename: type('MediaText'), heading: 'Media heading', content: '<p>Media content</p>', image: { node: { sourceUrl: 'https://example.com/media.jpg', altText: 'Media image' } }, imagePosition: 'right' },
@@ -286,6 +286,18 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       const page = await browser.newPage();
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       const baseUrl = `http://127.0.0.1:${staticServer.address().port}`;
+      await page.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+      await page.goto(`${baseUrl}/post/acf-test/`);
+      for (const width of [320, 390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const items = page.locator('.blog-checklist-item');
+        assert.equal(await items.count(), 3);
+        assert.equal(await items.first().evaluate(element => getComputedStyle(element).listStyleType), 'none');
+        assert.equal(await items.first().locator('.blog-checklist-box').getAttribute('aria-label'), 'Unchecked');
+        assert.equal(await items.nth(1).locator('.blog-checklist-box').getAttribute('aria-label'), 'Checked');
+        assert.equal(await items.nth(1).locator('.blog-checklist-box').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(169, 84, 18)');
+        assert.equal(await items.first().evaluate(element => element.scrollWidth <= element.clientWidth), true);
+      }
       const errors = [];
       const graphqlRequests = [];
       const commentTargets = [];
@@ -374,6 +386,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       assert.equal(await noJsPage.locator('[data-blog-card]:visible h2').textContent(), 'ACF article');
       assert.equal(await noJsPage.locator('[data-blog-filters]').isVisible(), true);
       await noJsPage.goto(`${baseUrl}/post/acf-test/`);
+      assert.equal(await noJsPage.locator('.blog-checklist-box').count(), 3, '清单状态不依赖 JavaScript');
       assert.equal(await noJsPage.locator('.blog-hero h2').count(), 8, 'Hero 不依赖 JavaScript 渲染');
       assert.equal(await noJsPage.locator('.fixed-background').first().evaluate(element => getComputedStyle(element, '::before').transform), 'matrix(1, 0, 0, 1, 0, 0)');
       await noJsPage.goto(`${baseUrl}/zh-cn/blog/`);
