@@ -641,7 +641,11 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 ### Blog 后台 Agent 翻译（2026 年 11 月 28 日）
 
-2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。使用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 左右对照修改。当前 JSON CLI 不支持 XLIFF，也不会同步编辑器任务；已生成文章 51 对应任务 5 的单独中文 XLIFF，其余商城任务未处理。用户已确认导入及 CTE 回填可用，这不代替逐字段发布审核；本轮前端开发未再次操作后台。迁移后的同一篇文章不再与 JSON `save` 交替写入，不自动切换全站设置或取消任务。
+2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。使用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 左右对照修改。旧 JSON `export` / `save` 不支持 XLIFF，也不会同步编辑器任务；已生成文章 51 对应任务 5 的单独中文 XLIFF，其余商城任务未处理。用户已确认导入及 CTE 回填可用，这不代替逐字段发布审核；本轮前端开发未再次操作后台。迁移后的同一篇文章不再与 JSON `save` 交替写入，不自动切换全站设置或取消任务。
+
+新增 [Agent 一键翻译工作流](docs/BLOG-TRANSLATION.md#9-agent-一键翻译已有-cte-任务实验性适配器)：以后可对 Agent 说“翻译文章 ID 123 并回填待审核译文”，由当前 Agent 自动读取已有中文 CTE 任务、翻译、校验和保存未完成任务，无需手动导出或导入 ZIP。新增 `job-config`、`job-export`、`job-validate`、`job-save --write` 命令；CLI 本身不调用模型，无新增依赖或模型密钥。分类仍使用原分类流程。
+
+该功能是**默认关闭的实验性 WPML 适配器**。已在本站 WPML 5.4.1 验证配置能力接口，真实任务读取及未完成保存尚未完成兼容验收。需额外部署 `wordpress/mu-plugins/belaro-agent-cte.php`，先用 `job-config` 检查能力，再在测试环境 `wp-config.php` 中显式设置 `BELARO_CTE_JOBS_ENABLED` 为 `true`；测试通过后才考虑生产启用。仅接收分配给接口账号、所有译文字段为空且字段完成标记为 0、状态为等待翻译或翻译中的本地 CTE 任务，不创建任务、不覆盖人工译文、不完成任务、不发布或部署。版本与并发检查不能替代 WPML 事务，执行期间不要同时编辑同一任务；失败不自动重试。旧版接口会拒绝空白的 `In progress` 任务；需重新上传更新后的同名 MU 插件，仅更新本地脚本无效，无需删除或重建任务。
 
 新增 [Blog 翻译部署与操作指南](docs/BLOG-TRANSLATION.md)：通过专用 MU 插件 REST 接口和本地 Node 脚本，把英文文章、分类及 ACF `content_blocks` 中的白名单文字交给 Agent 翻译，再建立 WPML 简体中文关联。无需 GraphQL 写入或新增模型 API Key。文章仅写中文草稿，分类没有草稿状态；优先翻译父分类和文章依赖分类。接口限制权限、校验版本和数字序列、不覆盖人工译文或已发布译文，并对 ACF 写入回读校验。
 
