@@ -59,7 +59,7 @@ export function validatePackage(bundle) {
 export async function main(args = process.argv.slice(2), env = process.env) {
   const [command, ...rest] = args;
   if (command === 'help' || !command) {
-    return '用法：config | job-config | job-prepare <英文文章ID> [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+    return '用法：config | job-config | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
   }
   if (command === 'job-validate' || command === 'job-save') {
     if (!rest[0] || rest.length !== (command === 'job-save' ? 2 : 1) || (command === 'job-save' && rest[1] !== '--write')) throw new Error('CTE 保存必须显式传入 job-save <任务JSON路径> --write。');
@@ -79,12 +79,17 @@ export async function main(args = process.argv.slice(2), env = process.env) {
   }
   const config = configuration(env);
   if (command === 'job-prepare') {
-    if (!/^[1-9]\d*$/.test(rest[0] || '') || !Number.isSafeInteger(Number(rest[0])) || ![1, 2].includes(rest.length) || (rest.length === 2 && rest[1] !== '--write')) throw new Error('用法：job-prepare <英文文章ID> [--write]；不传 --write 仅预检。');
+    const flags = rest.slice(1);
+    if (!/^[1-9]\d*$/.test(rest[0] || '') || !Number.isSafeInteger(Number(rest[0])) || new Set(flags).size !== flags.length || flags.some(flag => !['--write', '--recreate-cancelled'].includes(flag))) throw new Error('用法：job-prepare <英文文章ID> [--recreate-cancelled] [--write]；不传 --write 仅预检。');
     const path = `cte/prepare/${rest[0]}`;
     const preview = await request(config, path);
     if (preview.source_id !== Number(rest[0]) || preview.translator !== 'translator' || !Number.isSafeInteger(preview.translator_id) || preview.translator_id < 1 || !['ready', 'existing'].includes(preview.status) || !/^[a-f0-9]{64}$/.test(preview.version) || !['en', 'en-us'].includes(preview.languages?.source) || preview.languages?.target !== 'zh-cn') throw new Error('任务准备预检响应不兼容；尚未发送写入。');
-    if (rest.length === 1 || preview.status === 'existing') return JSON.stringify(preview, null, 2);
-    return JSON.stringify(await request(config, path, { version: preview.version, translator: 'translator' }), null, 2);
+    const cancelled = Object.hasOwn(preview, 'cancelled_job_id');
+    if (cancelled && (preview.status !== 'ready' || !Number.isSafeInteger(preview.cancelled_job_id) || preview.cancelled_job_id < 1 || !/^[a-f0-9]{64}$/.test(preview.history_version))) throw new Error('取消历史预检响应不兼容；尚未发送写入。');
+    if (!flags.includes('--write') || preview.status === 'existing') return JSON.stringify(preview, null, 2);
+    if (cancelled && !flags.includes('--recreate-cancelled')) throw new Error('检测到空白取消历史；重建须显式加入 --recreate-cancelled --write，尚未发送写入。');
+    if (!cancelled && flags.includes('--recreate-cancelled')) throw new Error('当前预检没有可重建的取消历史；尚未发送写入，请重新核查。');
+    return JSON.stringify(await request(config, path, { version: preview.version, translator: 'translator', ...(cancelled ? { cancelled_job_id: preview.cancelled_job_id } : {}) }), null, 2);
   }
   if (command === 'job-config' && !rest.length) return JSON.stringify(await request(config, 'cte/config'), null, 2);
   if (command === 'job-export' && rest.length === 2 && /^[1-9]\d*$/.test(rest[0]) && Number.isSafeInteger(Number(rest[0]))) {

@@ -1,6 +1,7 @@
 ---
 import { sanitizeBlogHtml } from '../lib/blog-html.mjs';
 import FixedBackground from './FixedBackground.astro';
+import BlogHero from './BlogHero.astro';
 
 const { blocks = [], locale = 'en-us' } = Astro.props;
 const option = value => Array.isArray(value) ? value[0] : value;
@@ -11,7 +12,7 @@ const safeUrl = (value, image = false) => {
     return (image ? ['http:', 'https:'] : ['http:', 'https:', 'mailto:', 'tel:']).includes(url.protocol) ? value : undefined;
   } catch { return undefined; }
 };
-const knownTypes = new Set(['RichText', 'Heading', 'Image', 'MediaText', 'Callout', 'SpecTable', 'CallToAction', 'FixedBackground'].map(type => `ArticleContentContentBlocks${type}Layout`));
+const knownTypes = new Set(['RichText', 'Heading', 'Image', 'MediaText', 'Callout', 'SpecTable', 'CallToAction', 'FixedBackground', 'Hero'].map(type => `ArticleContentContentBlocks${type}Layout`));
 for (const block of blocks) {
   if (!knownTypes.has(block?.__typename)) console.warn(`未知的文章内容模块: ${block?.__typename || '未提供类型'}`);
 }
@@ -28,6 +29,7 @@ for (const block of blocks) {
   const widthClass = width === 'wide' ? 'article-block--wide' : width === 'full_width' ? 'article-block--full-width' : undefined;
   return (
     <>
+      {type === 'ArticleContentContentBlocksHeroLayout' && <BlogHero block={block} />}
       {type === 'ArticleContentContentBlocksFixedBackgroundLayout' && <FixedBackground block={block} locale={locale} />}
       {type === 'ArticleContentContentBlocksRichTextLayout' && <div class:list={['rich-text', 'article-block', widthClass]} set:html={sanitizeBlogHtml(block.content)} />}
       {type === 'ArticleContentContentBlocksHeadingLayout' && <Heading class:list={['article-block', widthClass]}>{block.text}</Heading>}

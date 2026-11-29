@@ -93,6 +93,13 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
   const type = name => `ArticleContentContentBlocks${name}Layout`;
   const widthCases = ['content', 'wide', 'full_width', ['wide'], ['full_width'], undefined, 'invalid'];
   const widthLayouts = ['RichText', 'Heading', 'MediaText', 'Callout', 'SpecTable', 'CallToAction'];
+  const heroBlocks = ['content', 'full_width', ['full_width'], ['content'], undefined, 'invalid'].map((width, index) => ({
+    __typename: type('Hero'), width, label: 'ABOUT BELARO PRECISION', heading: `Hero heading ${index}`,
+    text: 'Clear communication.', description: `Hero description\n${'LongWord'.repeat(30)}`,
+    backgroundImage: { node: { sourceUrl: '/images/machined-parts/machined-block-main.webp' } },
+    link: { url: '/contact/', title: 'Hero primary action', target: '_blank' },
+    secondaryLink: { url: '#comments-title', title: 'Hero secondary action' }, minHeight: 570,
+  }));
   const widthBlocks = widthLayouts.flatMap(layout => widthCases.map((width, index) => {
     const label = `Layout width: ${layout} ${index}`;
     return {
@@ -122,6 +129,9 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       ...['full_width', ['full_width']].map(width => ({ __typename: type('FixedBackground'), heading: 'Full width background', backgroundImage: { node: { sourceUrl: '/images/machined-parts/machined-block-main.webp' } }, width })),
       ...['content', 'full_width', ['full_width'], 'invalid'].map(width => ({ __typename: type('Image'), image: { node: { sourceUrl: '/images/machined-parts/machined-block-main.webp', altText: 'Width test image' } }, caption: 'Width test caption', width })),
       ...widthBlocks,
+      ...heroBlocks,
+      { __typename: type('Hero'), heading: 'Unsafe hero', minHeight: '570px; color:red', width: 'invalid', backgroundImage: { node: { sourceUrl: 'javascript:alert(9)' } }, link: { title: 'Unsafe hero action', url: 'javascript:alert(8)' }, secondaryLink: { title: 'Unsafe hero secondary action', url: 'data:text/html,bad' } },
+      { __typename: type('Hero'), text: 'Highlight only', minHeight: -1, link: { url: '/contact/' } },
     ] } },
     { databaseId: 2, slug: 'legacy-test', title: 'Legacy', content: '<p>Old article content</p>', excerpt: '', date: '2026-01-01T00:00:00Z', categories: { nodes: [] }, articleContent: null },
   ];
@@ -204,6 +214,11 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     assert.match(html, /<h3[^>]*>Section heading<\/h3>/);
     assert.match(html, /href="\/contact\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
     assert.match(articleContentFields, /on ArticleContentContentBlocksFixedBackgroundLayout/);
+    assert.match(articleContentFields, /on ArticleContentContentBlocksHeroLayout/);
+    assert.match(articleContentFields, /secondaryLink \{ url title target \}/);
+    assert.match(html, /class="blog-hero blog-hero--full-width"/);
+    assert.match(html, /Clear communication\./);
+    assert.doesNotMatch(html, /Unsafe hero action|Unsafe hero secondary action|570px; color:red/);
     for (const layout of widthLayouts) {
       const fragment = articleContentFields.match(new RegExp(`on ${type(layout)} \\{([^\n]+)`));
       assert.ok(fragment && /\bwidth\b/.test(fragment[1]), `${layout} 的 GraphQL 查询包含 width`);
@@ -359,6 +374,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       assert.equal(await noJsPage.locator('[data-blog-card]:visible h2').textContent(), 'ACF article');
       assert.equal(await noJsPage.locator('[data-blog-filters]').isVisible(), true);
       await noJsPage.goto(`${baseUrl}/post/acf-test/`);
+      assert.equal(await noJsPage.locator('.blog-hero h2').count(), 8, 'Hero 不依赖 JavaScript 渲染');
       assert.equal(await noJsPage.locator('.fixed-background').first().evaluate(element => getComputedStyle(element, '::before').transform), 'matrix(1, 0, 0, 1, 0, 0)');
       await noJsPage.goto(`${baseUrl}/zh-cn/blog/`);
       await noJsPage.getByRole('link', { name: '工程技术', exact: true }).click();
@@ -400,6 +416,40 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
         assert.equal(await page.getByText('Runtime replacement').count(), 0);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
         const articleBounds = await page.locator('.article-content').boundingBox();
+        const heroes = page.locator('.blog-hero');
+        assert.equal(await heroes.count(), 8);
+        for (let index = 0; index < heroBlocks.length; index++) {
+          const hero = heroes.nth(index);
+          const data = heroBlocks[index];
+          const full = (Array.isArray(data.width) ? data.width[0] : data.width) === 'full_width';
+          const pageWidth = await page.evaluate(() => document.documentElement.clientWidth);
+          const bounds = await hero.boundingBox();
+          assert.ok(Math.abs(bounds.x - (full ? 0 : articleBounds.x)) < 1, 'Hero 左边界正确');
+          assert.ok(Math.abs(bounds.width - (full ? pageWidth : articleBounds.width)) < 1, 'Hero 区域宽度正确');
+          assert.ok(bounds.height >= 570, '最小高度不截断长内容');
+          assert.equal(await hero.evaluate(element => element.scrollWidth <= element.clientWidth), true, 'Hero 长内容无溢出');
+          if (full) {
+            const inner = await hero.locator('.blog-hero__inner').boundingBox();
+            assert.ok(Math.abs(inner.x - articleBounds.x) < 1 && Math.abs(inner.width - articleBounds.width) < 1, '全宽背景中的文字与站点正文对齐');
+          }
+          const image = hero.locator('img');
+          await image.evaluate(element => element.decode());
+          const imageBounds = await image.boundingBox();
+          assert.ok(Math.abs(imageBounds.height - bounds.height) < 1 && Math.abs(imageBounds.width - bounds.width) < 1, 'Hero 背景铺满区域');
+          assert.equal(await image.evaluate(element => getComputedStyle(element).objectFit), 'cover');
+          assert.equal(await hero.locator('h2').evaluate(element => getComputedStyle(element).color), 'rgb(255, 255, 255)');
+          assert.equal(await hero.locator('a').first().evaluate(element => getComputedStyle(element).color), 'rgb(255, 255, 255)');
+          assert.equal(await hero.locator('a').first().getAttribute('rel'), 'noopener noreferrer');
+          assert.equal(await hero.locator('a').nth(1).getAttribute('href'), '#comments-title');
+          if (process.env.BLOG_SCREENSHOT_DIR && index < 2) {
+            await hero.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: join(process.env.BLOG_SCREENSHOT_DIR, `hero-${index}-${width}.png`) });
+          }
+        }
+        for (const index of [6, 7]) {
+          assert.equal(await heroes.nth(index).evaluate(element => getComputedStyle(element).minHeight), '560px');
+          assert.equal(await heroes.nth(index).locator('img, a').count(), 0, '无效 URL 或无按钮标题不渲染资源和链接');
+        }
         const layoutBlocks = page.locator('.article-block').filter({ hasText: 'Layout width:' });
         assert.equal(await layoutBlocks.count(), widthBlocks.length);
         for (let index = 0; index < widthBlocks.length; index++) {

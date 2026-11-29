@@ -19,6 +19,12 @@ export const articleContentFields = `
   articleContent {
     contentBlocks {
       __typename
+      ... on ArticleContentContentBlocksHeroLayout {
+        label heading text description minHeight width
+        backgroundImage { node { sourceUrl altText } }
+        link { url title target }
+        secondaryLink { url title target }
+      }
       ... on ArticleContentContentBlocksRichTextLayout { content width }
       ... on ArticleContentContentBlocksHeadingLayout { text level width }
       ... on ArticleContentContentBlocksImageLayout { image { node { sourceUrl altText } } caption width }

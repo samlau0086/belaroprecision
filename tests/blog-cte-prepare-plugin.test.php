@@ -49,9 +49,24 @@ class EditorsStub {
     public function set($id, $editor) { expect($id === 18 && $editor === 'wpml'); $GLOBALS['s']['editor_writes']++; if (!$GLOBALS['s']['drop_editor']) $GLOBALS['s']['editor'] = $editor; }
 }
 class FactoryStub {
+    public function get_translation_job($id, $all = false, $revisions = 0) {
+        $job = $GLOBALS['s']['history'][$id] ?? ($id === $GLOBALS['s']['job']->job_id ? $GLOBALS['s']['job'] : false);
+        if (!$job) return false;
+        $copy = unserialize(serialize($job));
+        if (!$revisions) unset($copy->prev_version);
+        if (!$all) $copy->elements = array_values(array_filter($copy->elements, fn($field) => !isset($field->field_translate) || (int) $field->field_translate === 1));
+        return $copy;
+    }
     public function create_local_post_job($post, $target, $translator, $send_from) {
         expect($post === 56 && $target === 'zh-cn' && $translator === 2 && $send_from === 1);
         $GLOBALS['s']['writes']++;
+        if ($GLOBALS['s']['job_id'] === 17) {
+            $GLOBALS['s']['history'][17] = unserialize(serialize($GLOBALS['s']['job']));
+            $GLOBALS['s']['job']->job_id = 18;
+            $GLOBALS['s']['job']->status = 1;
+            $GLOBALS['s']['job']->translator_id = 2;
+            $GLOBALS['s']['job']->editor = 'none';
+        }
         $GLOBALS['s']['job_id'] = 18;
         $GLOBALS['s']['record'] = (object) ['translation_service' => 'local'];
         $GLOBALS['s']['editor'] = 'none';
@@ -68,7 +83,7 @@ function apply_filters($hook, $value, ...$args) {
     if ($hook === 'wpml_default_language') return 'en-us';
     if ($hook === 'wpml_element_language_details') return (object) ['trid' => 55, 'language_code' => $s['source'], 'source_language_code' => null];
     if ($hook === 'wpml_translation_job_id') return $s['job_id'];
-    if ($hook === 'wpml_get_translation_job') return unserialize(serialize($s['job']));
+    if ($hook === 'wpml_get_translation_job') return (new FactoryStub())->get_translation_job($value, ...$args);
     if ($hook === 'wpml_object_id') return $s['target_id'];
     if ($hook === 'wpml_get_element_translations') return $s['group'];
     return $value;
@@ -87,15 +102,23 @@ function reset_state() {
         'logged' => true, 'ssl' => true, 'denied' => [], 'missing' => [], 'user_denied' => [], 'pair' => true,
         'user' => (object) ['ID' => 2, 'allcaps' => ['translate' => true]], 'source' => 'en-us',
         'policy' => 'cte', 'ate' => false, 'old_editor' => 'wpml', 'editor' => 'wpml', 'drop_editor' => false,
-        'locks' => [], 'writes' => 0, 'editor_writes' => 0, 'job_id' => 0, 'record' => [], 'target_id' => 0, 'return_id' => 18, 'mutation' => null,
+        'locks' => [], 'writes' => 0, 'editor_writes' => 0, 'job_id' => 0, 'history' => [], 'record' => [], 'target_id' => 0, 'return_id' => 18, 'mutation' => null,
         'group' => ['en-us' => (object) ['element_id' => 56]],
         'posts' => [56 => (object) ['ID' => 56, 'post_type' => 'post', 'post_status' => 'publish', 'post_title' => 'CNC']],
         'job' => (object) ['job_id' => 18, 'rid' => 22, 'original_doc_id' => 56, 'translator_id' => 2, 'status' => 1, 'completed' => 0, 'source_language_code' => 'en-us', 'language_code' => 'zh-cn', 'translation_service' => 'local', 'automatic' => 0, 'elements' => [
-            (object) ['tid' => 10, 'field_type' => 'title', 'field_data' => base64_encode('CNC'), 'field_format' => 'base64', 'field_data_translated' => '', 'field_finished' => 0],
+            (object) ['tid' => 10, 'field_type' => 'title', 'field_translate' => 1, 'field_data' => base64_encode('CNC'), 'field_format' => 'base64', 'field_data_translated' => '', 'field_finished' => 0],
         ]],
     ];
 }
 function input() { return ['version' => \Belaro\CTEPrepare\context(56)[0]['version'], 'translator' => 'translator']; }
+function cancelled_state() {
+    reset_state();
+    $GLOBALS['s']['job_id'] = 17;
+    foreach (['job_id' => 17, 'status' => 0, 'translator_id' => 9, 'trid' => 55, 'translation_id' => 44, 'editor' => 'wpml', 'translated' => 0, 'completed_date' => null, 'editor_job_id' => null] as $key => $value) $GLOBALS['s']['job']->$key = $value;
+    $GLOBALS['s']['record'] = (object) ['rid' => 22, 'status' => 0, 'translation_id' => 44, 'trid' => 55, 'language_code' => 'zh-cn', 'element_id' => null];
+    $GLOBALS['s']['group']['zh-cn'] = (object) ['translation_id' => 44, 'element_id' => null, 'language_code' => 'zh-cn', 'source_language_code' => 'en-us'];
+    $GLOBALS['s']['job']->elements[] = (object) ['tid' => 11, 'field_type' => 'original_id', 'field_translate' => 0, 'field_data' => '56', 'field_data_translated' => '', 'field_finished' => 0];
+}
 reset_state();
 if (in_array('--disabled', $argv, true) || in_array('--wrong-version', $argv, true)) {
     rejects(fn() => \Belaro\CTEPrepare\context(56), 503);
@@ -191,6 +214,64 @@ $tests['部分创建失败不重试、不删除任务、不迁移异常任务'] 
         };
         rejects(fn() => \Belaro\CTEPrepare\prepare(56, input()), $scenario === 'readback' ? 409 : 500);
         expect($GLOBALS['s']['writes'] === 1 && $GLOBALS['s']['job_id'] === 18 && !$GLOBALS['s']['locks']);
+    }
+};
+$tests['取消空历史只读预检、明确确认才新建、保留旧字段且不重分配'] = function () {
+    cancelled_state();
+    $before = \Belaro\CTEPrepare\context(56)[0];
+    expect($before['status'] === 'ready' && $before['cancelled_job_id'] === 17 && $GLOBALS['s']['writes'] === 0);
+    $body = ['version' => $before['version'], 'translator' => 'translator'];
+    rejects(fn() => \Belaro\CTEPrepare\prepare(56, $body), 409);
+    $body['cancelled_job_id'] = 16; rejects(fn() => \Belaro\CTEPrepare\prepare(56, $body), 409);
+    expect($GLOBALS['s']['writes'] === 0);
+    $body['cancelled_job_id'] = 17;
+    $result = \Belaro\CTEPrepare\prepare(56, $body);
+    expect($result['status'] === 'created' && $result['job_id'] === 18 && $result['translator_id'] === 2);
+    expect($GLOBALS['s']['history'][17]->translator_id === 9 && $GLOBALS['s']['history'][17]->editor === 'wpml');
+    expect(\Belaro\CTEPrepare\history_version($GLOBALS['s']['history'][17]) === $before['history_version']);
+    expect(\Belaro\CTEPrepare\prepare(56, input())['status'] === 'existing' && $GLOBALS['s']['writes'] === 1);
+};
+$tests['取消历史的人工内容、完成、ATE、自动及多条历史均拒绝'] = function () {
+    foreach (['status' => 42, 'editor' => 'ate', 'editor_job_id' => 99, 'ate_job_id' => 99, 'automatic' => 1, 'created_by_translate_everything' => 1, 'translated' => 1, 'completed' => 1, 'completed_date' => '2026-11-29 01:00:00', 'translation_service' => 'remote', 'original_doc_id' => 57, 'trid' => 54, 'translation_id' => 45, 'prev_version' => (object) ['job_id' => 16]] as $key => $value) {
+        cancelled_state(); $GLOBALS['s']['job']->$key = $value;
+        rejects(fn() => input(), 409); expect($GLOBALS['s']['writes'] === 0);
+    }
+    foreach ([['field_data_translated', base64_encode('人工内容')], ['field_finished', 1], ['field_data', '!bad!']] as [$key, $value]) {
+        cancelled_state(); $GLOBALS['s']['job']->elements[0]->$key = $value;
+        rejects(fn() => input(), 409);
+    }
+    cancelled_state(); $GLOBALS['s']['job']->elements[1]->field_data_translated = 'non-translatable-manual'; rejects(fn() => input(), 409);
+};
+$tests['取消历史的目标、残留恢复状态、占位冲突及 ATE 策略拒绝'] = function () {
+    foreach (['status' => 1, '_prevstate' => 'saved', 'review_status' => 'NEEDS_REVIEW', 'element_id' => 108, 'rid' => 23] as $key => $value) {
+        cancelled_state(); $GLOBALS['s']['record']->$key = $value; rejects(fn() => input(), 409);
+    }
+    cancelled_state(); $GLOBALS['s']['target_id'] = 108; rejects(fn() => input(), 409);
+    cancelled_state(); $GLOBALS['s']['group']['zh-cn']->translation_id = 45; rejects(fn() => input(), 409);
+    cancelled_state(); $GLOBALS['s']['group']['fr'] = (object) ['element_id' => 109]; rejects(fn() => input(), 409);
+    cancelled_state(); $GLOBALS['s']['ate'] = true; rejects(fn() => input(), 409);
+};
+$tests['取消历史预检版本包含字段、状态与归属，变化后禁止写入'] = function () {
+    foreach (['source', 'translator', 'status'] as $scenario) {
+        cancelled_state(); $body = input(); $body['cancelled_job_id'] = 17;
+        if ($scenario === 'source') $GLOBALS['s']['job']->elements[0]->field_data = base64_encode('Changed');
+        if ($scenario === 'translator') $GLOBALS['s']['job']->translator_id = 7;
+        if ($scenario === 'status') $GLOBALS['s']['job']->status = 2;
+        rejects(fn() => \Belaro\CTEPrepare\prepare(56, $body), $scenario === 'status' ? 403 : 409);
+        expect($GLOBALS['s']['writes'] === 0 && !$GLOBALS['s']['locks']);
+    }
+};
+$tests['取消历史创建返回旧 ID、丢失历史或带入译文立即停止不重试'] = function () {
+    foreach (['same-id', 'lost-history', 'changed-history', 'filled-new'] as $scenario) {
+        cancelled_state(); $body = input(); $body['cancelled_job_id'] = 17;
+        $GLOBALS['s']['mutation'] = function () use ($scenario) {
+            if ($scenario === 'same-id') $GLOBALS['s']['return_id'] = 17;
+            if ($scenario === 'lost-history') unset($GLOBALS['s']['history'][17]);
+            if ($scenario === 'changed-history') $GLOBALS['s']['history'][17]->elements[0]->field_data = base64_encode('Changed');
+            if ($scenario === 'filled-new') $GLOBALS['s']['job']->elements[0]->field_data_translated = base64_encode('人工内容');
+        };
+        rejects(fn() => \Belaro\CTEPrepare\prepare(56, $body), 500);
+        expect($GLOBALS['s']['writes'] === 1 && $GLOBALS['s']['editor_writes'] === 0 && !$GLOBALS['s']['locks']);
     }
 };
 foreach ($tests as $name => $callback) { reset_state(); $callback(); echo "通过：$name\n"; }

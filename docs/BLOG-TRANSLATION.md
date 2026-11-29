@@ -270,6 +270,7 @@ CLI 不回显服务端完整错误响应，以免代理响应泄漏敏感信息�
 | --- | --- |
 | `GET /wp-json/belaro/v1/translations/cte/prepare/56` / `job-prepare 56` | 只读预检，返回文章 ID、固定用户名及实际用户 ID、状态、语言和版本 |
 | `POST /wp-json/belaro/v1/translations/cte/prepare/56` / `job-prepare 56 --write` | CLI 先 GET，再携带预检 `version` 和 `translator: "translator"` POST 一次；只创建空任务 |
+| `job-prepare 56 --recreate-cancelled --write` | 仅在预检明确返回 `cancelled_job_id` 时，额外提交该历史 ID；保留空白 CTE 历史并新建任务，不修改旧任务归属 |
 | `job-export` / `job-save` | 行为不变，始终要求任务分配给当前接口账号；准备权限不允许代替别人翻译 |
 
 用户名固定为 `translator`，用户 ID 在站点动态查询，不硬编码为 `2`。必须具备 WordPress `translate` 与原文编辑权限，并在 WPML 配置实际 `en-us → zh-cn`（或站点默认 `en → zh-cn`）语言对，不使用管理员语言对豁免，不自动创建账号或授权。
@@ -305,12 +306,41 @@ CLI 不回显服务端完整错误响应，以免代理响应泄漏敏感信息�
 #### 保守限制与故障处理
 
 - 目标代码固定 `zh-cn`，保留源 `en-us` / `en`。仅支持普通英文原文，不创建分类任务。
-- 新建只接受翻译组内仅有原文、没有中文文章、没有其他语言关联/占位、没有残留中文翻译状态的场景。WPML `send_jobs` 会为其他已有译文补基线任务，所以当前不处理已有其他语言译文的原文；此类文章请在 WPML 人工准备任务。
+- 普通新建只接受翻译组内仅有原文、没有中文文章、没有其他语言关联/占位、没有残留中文翻译状态的场景。下述取消历史重建是唯一例外。WPML `send_jobs` 会为其他已有译文补基线任务，所以当前不处理已有其他语言译文的原文；此类文章请在 WPML 人工准备任务。
 - 新建要求文章策略明确为 CTE，旧 CTE 编辑器选项为 `wpml`，且 `WPML_TM_ATE_Status::is_account_usable()` 为 `false`。**即使文章选择 CTE，只要站点 ATE 账号可用，本版仍保守拒绝新建**，防止创建 hook 派发 ATE；不自动停用 ATE、不改全局设置。此时使用 WPML 后台人工准备 CTE，再走原翻译流程，而不是为通过检查盲目停用站点服务。
 - 使用源码中 `wpml_tm_load_job_factory()->create_local_post_job(..., translator_id, 1)` 创建本地手动任务。仅对本次刚建的空任务通过编辑器 API 设置 `none → wpml`，检查语言、状态、本地服务、翻译员及字段后回读确认；不迁移已有 ATE。
-- 已有其他翻译员任务、人工译文、完成进度、完成任务、远程/自动任务或残留状态时直接停止，不取消、不抢占、不重新分配。已存在合规空任务只返回其信息，不重新创建。
+- 已有其他翻译员活动任务、人工译文、完成进度、完成任务、远程/自动任务或未知残留状态时直接停止，不取消、不抢占、不重新分配。已存在合规活动空任务只返回其信息，不重新创建。取消历史仅可按下述专用流程处理。
 - 创建与保存共用每文章 Agent 锁，POST 重新预检并核对版本。锁不覆盖 WPML UI、其他插件或所有后台进程，不是事务隔离；执行期间禁止同时编辑、领取、分配或自动处理同一文章。
 - HTTP 409 表示冲突或不符合上述限制；503 表示开关、版本或能力不符；403 表示权限；422 表示请求无效。任何创建错误、超时、网络中断都可能已部分创建。**停止并核对任务列表及关联，不自动重试、删除任务、清理表或回滚**。修复后重新只读预检，人工确认才能再次写入；不要重复发送旧 POST。
+
+#### 取消后的空白 CTE 历史：显式安全重建
+
+WPML 5.4.1 的取消路径可能删除当前任务、恢复旧任务，或留下未翻译状态；`status = 0`（未翻译）本身不能证明任务被取消。接口不会根据用户口述放开所有非活动任务，也不调用取消、清理或迁移 ATE 的 API。
+
+重建必须同时符合以下条件：
+
+- 最新任务状态精确为 `0`；通过原生工厂 `get_translation_job(job_id, true, 1)` 检查全部字段及前一个历史，存在更早任务就停止（包括空历史），避免 WPML 原生复制或清理更早人工内容。
+- 任务与原文、trid、rid、translation_id、源/目标语言和翻译状态记录一致；不存在中文文章、恢复状态或审核状态。翻译组只能有英文原文及与历史精确匹配的空中文占位，不能有其他关联。
+- 原始编辑器字段为 `wpml`、服务为 `local`，无 ATE/editor_job_id、自动翻译或完成标记/日期。全部字段（含不可翻译元数据）译文为空、完成进度为 `0`；可翻译原文须为有效 UTF-8/base64。
+- 沿用原有独立权限、开关、版本、真实语言对与 CTE/ATE 策略检查。旧历史可以属于另一翻译员，但不得重分配；新任务固定给 `translator`。活动任务不受此例外影响。
+
+先在测试站更新 `belaro-agent-cte-prepare.php` 及本地脚本，再只读检查：
+
+```powershell
+node --env-file=.env.translation scripts/blog-translation.mjs job-prepare 56
+```
+
+仅当返回 `ready`、`cancelled_job_id` 和 `history_version` 且人工确认取消背景、明确授权重建后，执行：
+
+```powershell
+node --env-file=.env.translation scripts/blog-translation.mjs job-prepare 56 --recreate-cancelled --write
+```
+
+不传 `--write` 始终只读；仅传普通 `--write` 遇到历史会拒绝 POST。重建标志在无历史的 `ready` 响应上也拒绝写入，避免状态变化后误走普通新建；已有合规活动任务仍返回 `existing`、不 POST。直接 REST 写入也必须额外提交预检的整数 `cancelled_job_id`，不能只绕过 CLI 参数。
+
+POST 在共享文章锁内重新预检，版本包含历史字段与归属；仅通过原生工厂新建，要求返回不同的新 ID。回读核对旧任务自身数据和字段未变（同 rid 的共享状态会由 WPML 正常更新），检查新任务所有字段仍为空，才设置新任务 CTE 编辑器。成功返回 `created`、新 `job_id` 和 `recreated_from_job_id`；不代表翻译、完成任务或发布。随后用 `translator` 执行 `job-export` 和原有翻译流程。
+
+状态 `42`、恢复了已完成历史、多条历史、字段已填、目标已存在或任何未知关联仍返回冲突；不要清表或删除历史来通过检查。失败可能部分创建，停止并在后台核对，不自动重试或回滚。锁不覆盖 WPML UI，执行时禁止同时操作该文章。首次必须测试站验证旧任务/字段保留、新 ID/归属、中文占位、CTE 编辑及后续保存；本轮仅本地替身测试，未部署或创建文章 56 的线上任务。
 
 ### 本地测试
 
@@ -326,3 +356,5 @@ node --test tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-t
 同日空白翻译中任务修复验证：`node --test tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog.test.mjs tests/blog-i18n.test.mjs` 的 35 项测试全部通过，无跳过；PHP 8.4.11 实际执行 CTE 的 19 个替身场景及默认关闭检查。覆盖翻译中空任务读取/保存、人工译文/字段进度/其他账号/发布目标拒绝、仅状态变化导致的版本冲突。新插件和 PHP 测试文件的 `php -l`、`git diff --check` 通过。此次未部署服务器插件、未写入文章 56，也未重新执行生产构建；仍需部署后真实联调。
 
 同日任务准备接口验证：`node --test tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog.test.mjs tests/blog-i18n.test.mjs` 的 38 项主测试全部通过，无跳过；PHP 8.4.11 实际运行新增准备接口替身、独立默认关闭和错误版本检查。覆盖预检无写入、固定账号、独立权限、语言对、重复创建保护、旧任务拒绝、ATE 拒绝、版本/共享锁冲突、部分创建与回读失败不重试。更新/新增插件和新增 PHP 测试文件语法检查通过。只核对用户提供源码并运行本地测试，不能据此宣称真实 WPML 创建、保存或上线验收通过；未执行与本次 CLI/MU 插件改动无关的前端生产构建。
+
+同日取消历史重建验证：上述同一组命令扩展至 39 项主测试，全部通过、无跳过；PHP 8.4.11 实际执行准备接口的 15 组场景及默认关闭/错误版本检查。新增覆盖：取消空历史预检、缺少/错误历史 ID 拒绝、保留历史与新 ID、不可翻译元数据保护、ATE/完成/人工内容/多条历史/占位冲突拒绝、预检版本变化和部分创建失败不重试。更新插件及 PHP 测试 `php -l`、CLI 与 JS 测试 `node --check`、`git diff --check` 通过。未运行无关前端构建，未部署或执行线上创建，真实取消重建及 CTE 保存仍须测试站验收。

@@ -413,6 +413,37 @@ full_width : 全宽
 
 回归测试使用模拟 GraphQL 构建页面，验证 6 种模块的正文、宽幅与全宽布局，覆盖 320–2560px、单值/数组返回、空值/无效值回退、长文本、图文响应式排列和页面横向溢出；命令见下方固定背景模块测试说明。
 
+#### Post ACF Hero 内容模块
+
+新增 `Hero` 内容布局，参考 About 页的背景横幅：背景图等比覆盖、深色渐变遮罩、左对齐小标题、白色主标题、橙色强调标题、描述和两个可选按钮。`Content Width` 将整个 Hero 限制在正文宽度；`Full Width` 将背景展开至页面左右边缘，但内部文字保持站点正文对齐。移动端按钮上下排列，长文自动撑高，不裁切正文。Hero 作为文章内容模块按顺序显示，使用 H2，不替换文章原有 H1、日期、面包屑或特色图；如果需要放在正文开头，将其移到模块列表第一项。
+
+与现有布局一致，在 **ACF → Field Groups → Blog Article Content → content_blocks** 手动新增 Layout，标签为“Hero”，名称为 `hero`，GraphQL 类型名为 `Hero`，开启 GraphQL 显示；不要新建或覆盖整个字段组。添加以下子字段并保持 GraphQL 名称一致：
+
+| 字段标签 | ACF 字段名 | 类型与设置 | GraphQL 字段名 |
+| --- | --- | --- | --- |
+| 小标题 | `label` | Text，可选 | `label` |
+| 主标题 | `heading` | Text，可选 | `heading` |
+| 强调标题 | `text` | Text，可选；橙色显示在主标题下一行 | `text` |
+| 描述 | `description` | Textarea，可选；New Lines 为 No Formatting | `description` |
+| 背景图片 | `background_image` | Image，返回 Image ID | `backgroundImage` |
+| 主按钮 | `link` | Link，返回 Link Array；按钮文字使用 Link Title | `link` |
+| 次按钮 | `secondary_link` | Link，返回 Link Array；支持页面锚点 | `secondaryLink` |
+| 区域最小高度 | `min_height` | Number；默认 560，最小 100，最大 2000，步进 1，后缀 px | `minHeight` |
+| 区域宽度 | `width` | Select；默认 content，返回 Value，关闭多选；选项见下方 | `width` |
+
+```text
+content : Content Width
+full_width : Full Width
+```
+
+空值和无效宽度回退为 `Content Width`；兼容 Select 单值与数组返回。无效高度回退 560px。文字为纯文本，不执行 HTML；背景仅允许 HTTP(S)，按钮允许 HTTP(S)、相对路径、锚点、mailto 和 tel；按钮缺少有效 URL 或 Link Title 时不显示，新窗口链接带 `noopener noreferrer`。无背景图片时保留深色底。背景图为装饰，不重复朗读媒体 Alt。新增文字复用已有翻译白名单 `label`、`heading`、`text`、`description` 和 Link Title，不需要修改翻译接口；实际 ACFML/CTE 字段仍需测试站验收。
+
+**发布顺序：先配置 ACF Layout，在 GraphiQL 中确认 `ArticleContentContentBlocksHeroLayout` 及表中全部字段可查询，再构建部署前端。** 仓库没有真实后台字段组定义，本次没有写入 WordPress；后台尚未添加类型或字段时，新的 GraphQL 查询会导致构建失败。文章保存后需重新构建部署。未新增依赖、环境变量或数据库 Migration。
+
+回归命令：`node --test tests/blog.test.mjs tests/blog-acf.test.mjs`。使用隔离模拟 GraphQL 构建，覆盖两种区域宽度、单值/数组返回、无效值回退、320–2560px 布局、背景解码及铺满、文字颜色、长文本、双按钮安全链接与无 JavaScript 渲染；模拟验证不替代真实后台联调。
+
+2026 年 11 月 29 日 Hero 验证：上述命令 11 项通过，子进程全站字号/布局 2 项通过（37 个 HTML 页面、8 种宽度，共 296 次检查），Agent 发现及 Markdown 4 项通过、真实 Nginx 1 项跳过。`npm run build` 的前端编译通过，但真实 GraphQL 返回 `Unknown type "ArticleContentContentBlocksHeroLayout"`，生产构建失败，确认当前后台尚未注册新布局；须先完成字段配置，不能发布本轮未完成的 `dist/`。`git diff --check` 通过，仅有行尾转换提示。未执行项目未配置的独立类型检查和 ESLint，未部署。
+
 #### Post ACF 固定背景内容模块
 
 沿用之前为 Post 定义的 ACF PRO Flexible Content 方案，在 **ACF → Field Groups → Blog Article Content → content_blocks** 中手动新增 Layout，不创建 WordPress Widget、Gutenberg Block 或额外插件，不新建字段组。保留原字段组的 Post Type 等于 Post 显示规则和 `articleContent` GraphQL 配置。
@@ -646,6 +677,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 新增 [Agent 一键翻译工作流](docs/BLOG-TRANSLATION.md#9-agent-一键翻译已有-cte-任务实验性适配器)：以后可对 Agent 说“翻译文章 ID 123 并回填待审核译文”，由当前 Agent 自动读取已有中文 CTE 任务、翻译、校验和保存未完成任务，无需手动导出或导入 ZIP。新增 `job-config`、`job-export`、`job-validate`、`job-save --write` 命令；CLI 本身不调用模型，无新增依赖或模型密钥。分类仍使用原分类流程。
 
 独立的任务准备入口（2026 年 11 月 29 日）：新增 `wordpress/mu-plugins/belaro-agent-cte-prepare.php` 和 `job-prepare <英文文章ID> [--write]`。默认仅只读预检；显式写入时为没有任何译文/任务关联的英文原文创建本地中文空任务，固定分配给用户名 `translator`，动态读取用户 ID。依赖独立默认关闭的 `BELARO_CTE_PREPARE_ENABLED` PHP 常量和 `belaro_prepare_blog_translation` 权限，仅适配已核对源码的 WPML 5.4.1。不替换其他翻译员任务、不覆盖人工内容、不完成或发布；已有合规空任务返回 `existing`。为防止 WPML 创建 hook 派发 ATE，本版在 ATE 账号可用时保守拒绝新建，也拒绝已有其他语言译文/占位的场景。部署、授权、限制和真实联调步骤见翻译指南第 9 节。38 项本地回归测试通过（含 PHP 替身），真实 WPML 创建及保存仍未完成验收；未部署、未给文章 56 新建任务。无需新增 Node 环境变量、依赖或模型 API。
+
+同日补充取消历史重建：更新任务准备 MU 插件及本地 CLI 后，`job-prepare <ID>` 可识别状态为 `0`、单条历史、没有译文/进度/完成记录、没有中文目标且明确属于本地 CTE 的任务，返回 `cancelled_job_id`。状态 `0` 不是取消事件的证明；人工确认取消背景后，须另行显式授权并使用 `job-prepare <ID> --recreate-cancelled --write` 才能新建任务分配给 `translator`。旧任务不取消、不重分配，原字段回读核验；旧任务原属其他账号不影响此专用分支，但活动任务归属保护不变。仅允许与历史精确匹配的空中文占位；多条历史、ATE（含状态 `42`）、已完成/有人工内容或未知残留仍拒绝。失败可能部分创建，不自动重试。本地替身不能代替测试站真实重建与 CTE 联调；本次未部署或创建线上任务，详见第 9 节。
 
 该功能是**默认关闭的实验性 WPML 适配器**。已在本站 WPML 5.4.1 验证配置能力接口，真实任务读取及未完成保存尚未完成兼容验收。需额外部署 `wordpress/mu-plugins/belaro-agent-cte.php`，先用 `job-config` 检查能力，再在测试环境 `wp-config.php` 中显式设置 `BELARO_CTE_JOBS_ENABLED` 为 `true`；测试通过后才考虑生产启用。仅接收分配给接口账号、所有译文字段为空且字段完成标记为 0、状态为等待翻译或翻译中的本地 CTE 任务，不创建任务、不覆盖人工译文、不完成任务、不发布或部署。版本与并发检查不能替代 WPML 事务，执行期间不要同时编辑同一任务；失败不自动重试。旧版接口会拒绝空白的 `In progress` 任务；需重新上传更新后的同名 MU 插件，仅更新本地脚本无效，无需删除或重建任务。
 

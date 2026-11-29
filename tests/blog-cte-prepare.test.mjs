@@ -48,6 +48,40 @@ test('准备参数错误和预检异常不写入，失败不自动重试', async
 });
 
 const php = process.env.PHP_BINARY || 'php';
+test('取消空历史必须额外显式确认，绑定历史 ID，预检和失败均不重试', async () => {
+  const original = globalThis.fetch;
+  try {
+    const history = { cancelled_job_id: 17, history_version: 'b'.repeat(64) };
+    for (const [flags, changes, expected, error] of [
+      [[], history, ['GET'], false],
+      [['--recreate-cancelled'], history, ['GET'], false],
+      [['--write'], history, ['GET'], true],
+      [['--recreate-cancelled', '--write'], history, ['GET', 'POST'], false],
+      [['--write', '--recreate-cancelled'], history, ['GET', 'POST'], false],
+      [['--recreate-cancelled', '--write'], {}, ['GET'], true],
+      [['--write'], { ...history, cancelled_job_id: '17' }, ['GET'], true],
+      [['--write'], { ...history, history_version: 'bad' }, ['GET'], true],
+    ]) {
+      const calls = [];
+      globalThis.fetch = async (_url, options) => {
+        calls.push(options.method);
+        if (options.method === 'POST') assert.deepEqual(JSON.parse(options.body), { version: 'a'.repeat(64), translator: 'translator', cancelled_job_id: 17 });
+        return { ok: true, json: async () => ({ ...preview(), ...changes, ...(options.method === 'POST' ? { status: 'created', job_id: 18 } : {}) }) };
+      };
+      const run = main(['job-prepare', '56', ...flags], env);
+      if (error) await assert.rejects(run); else await run;
+      assert.deepEqual(calls, expected);
+    }
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return calls === 1 ? { ok: true, json: async () => ({ ...preview(), ...history }) } : { ok: false, status: 409, json: async () => ({ secret: 'hidden' }) }; };
+    await assert.rejects(main(['job-prepare', '56', '--recreate-cancelled', '--write'], env), /HTTP 409/);
+    assert.equal(calls, 2);
+    calls = 0;
+    await assert.rejects(main(['job-prepare', '56', '--recreate-cancelled', '--recreate-cancelled', '--write'], env));
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = original; }
+});
+
 test('准备接口 PHP 权限、幂等、失败保护、默认关闭及版本门禁（替身）', { skip: spawnSync(php, ['-v']).error ? '未找到 PHP，请设置 PHP_BINARY' : false }, () => {
   for (const args of [[], ['--disabled'], ['--wrong-version']]) {
     const result = spawnSync(php, ['tests/blog-cte-prepare-plugin.test.php', ...args], { encoding: 'utf8' });
