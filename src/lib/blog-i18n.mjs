@@ -15,6 +15,27 @@ export function localizedBlogPath(kind, slug, locale = 'en-us') {
   return `${locale === 'zh-cn' ? '/zh-cn' : ''}/${kind}/${encodeURIComponent(normalizeBlogSlug(slug))}/`;
 }
 
+// 仅替换系统占位 slug；人工命名不变，关联必须由 WPML ID 确认。
+export function resolveBlogSlugs(posts) {
+  const resolved = posts.map(post => {
+    const match = post.locale === 'zh-cn' && /^translation-([1-9][0-9]*)-zh-cn$/.exec(post.slug);
+    if (!match) return post;
+    const source = posts.find(item => item.locale === 'en-us' && Number(item.databaseId) === Number(match[1]) &&
+      (post.translations || []).some(link => Number(link.databaseId) === Number(item.databaseId)));
+    if (!source) return post;
+    return { ...post, slug: source.slug, legacySlug: post.slug };
+  });
+  const paths = new Set();
+  for (const post of resolved) {
+    for (const slug of [post.slug, ...(post.legacySlug ? [post.legacySlug] : [])]) {
+      const path = localizedBlogPath('post', slug, post.locale);
+      if (paths.has(path)) throw new Error(`文章 URL 冲突，构建已停止：${path}`);
+      paths.add(path);
+    }
+  }
+  return resolved;
+}
+
 // 只有本轮构建实际读取到的公开实体，才能成为切换入口或 hreflang。
 export function blogAlternates(entity, entities, kind) {
   const selfId = Number(entity.databaseId);

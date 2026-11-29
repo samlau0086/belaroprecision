@@ -2,6 +2,14 @@
 import BlogArticle from '../../../components/BlogArticle.astro';
 import { blogStaticPaths } from '../../../lib/blog-routes';
 export async function getStaticPaths() { return blogStaticPaths('zh-cn', 'post'); }
+const { redirectTo } = Astro.props;
 ---
-<BlogArticle {...Astro.props} />
+{redirectTo ? <html lang="zh-CN"><head>
+  <meta charset="utf-8" />
+  <title>文章地址已更新</title>
+  <meta name="robots" content="noindex, follow" />
+  <meta name="belaro-redirect" content={redirectTo} />
+  <meta http-equiv="refresh" content={`0;url=${redirectTo}`} />
+  <link rel="canonical" href={new URL(redirectTo, Astro.site).href} />
+</head><body><main><a href={redirectTo}>前往文章新地址</a></main></body></html> : <BlogArticle {...Astro.props} />}
 

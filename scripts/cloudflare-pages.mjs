@@ -27,13 +27,18 @@ export async function buildPages(pages, dir, site) {
     if (/^\/(?:blog\/article(?:\/|$)|404(?:\.html|\/|$))/.test(path)) continue;
     if (seenPaths.has(path)) continue;
     seenPaths.add(path);
+    const html = await readFile(new URL(`.${path.replace(/\/?$/, '/')}index.html`, dir), 'utf8');
+    if (/<meta\s+name="belaro-redirect"/.test(html)) continue;
+    const noindex = /<meta\s+name="robots"\s+content="[^"]*noindex/i.test(html);
     content.push({
       path: path.endsWith('/') ? path : `${path}/`,
-      markdown: await readFile(new URL(`_agent-markdown/${index}.md`, dir), 'utf8'),
+      markdown: noindex ? null : await readFile(new URL(`_agent-markdown/${index}.md`, dir), 'utf8'),
+      ...(noindex ? { noindex: true } : {}),
     });
   }
   const runtime = await readFile(new URL('../deploy/pages-worker.mjs', import.meta.url), 'utf8');
-  await writeFile(new URL('_worker.js', dir), `${runtime}\nexport default createWorker(${JSON.stringify(content)}, ${JSON.stringify(site)});\n`);
+  const redirects = JSON.parse(await readFile(new URL('_agent-markdown/blog-redirects.json', dir), 'utf8'));
+  await writeFile(new URL('_worker.js', dir), `${runtime}\nexport default createWorker(${JSON.stringify(content)}, ${JSON.stringify(site)}, ${JSON.stringify(redirects)});\n`);
   // 正文只存在于 Worker 模块中，静态层没有可绕过访问的 Markdown 文件。
   await rm(new URL('_agent-markdown/', dir), { recursive: true });
   const excludes = ['/_astro/*', '/images/*'];

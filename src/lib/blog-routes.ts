@@ -1,6 +1,6 @@
 import { gravityForms } from '../config';
 import { fetchBlogCatalog, blogCategories } from './blog.mjs';
-import { blogAlternates, blogIndexPath, blogLocales } from './blog-i18n.mjs';
+import { blogAlternates, blogIndexPath, blogLocales, localizedBlogPath } from './blog-i18n.mjs';
 
 export async function blogPageProps(locale: string) {
   const allPosts = await fetchBlogCatalog(gravityForms.graphqlUrl);
@@ -13,12 +13,21 @@ export async function blogStaticPaths(locale: string, kind: 'post' | 'category')
   const { posts, allPosts } = await blogPageProps(locale);
   const categories = blogCategories(posts);
   const entities = kind === 'post' ? allPosts : blogCategories(allPosts);
-  return (kind === 'post' ? posts : categories).map(entity => ({
+  const paths = (kind === 'post' ? posts : categories).map(entity => ({
     params: { slug: entity.slug },
     props: {
       ...(kind === 'post' ? { post: entity } : { posts, categories, category: entity }),
       locale, alternates: blogAlternates(entity, entities, kind),
+      redirectTo: undefined as string | undefined,
     },
   }));
+  if (kind === 'post') {
+    for (const post of posts.filter(post => post.legacySlug)) {
+      paths.push({ params: { slug: post.legacySlug }, props: {
+        post, locale, alternates: [], redirectTo: localizedBlogPath('post', post.slug, locale),
+      } });
+    }
+  }
+  return paths;
 }
 

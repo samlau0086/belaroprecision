@@ -389,6 +389,8 @@ PUBLIC_GTM_ID=
 
 Blog 在构建期按 WPML `en-us` / `zh-cn` 分别分页读取全部已发布文章，英中列表与分类隔离，不再截取前 12 篇。英文 `/blog/`、`/post/<slug>/`、`/category/<slug>/` 保持不变；中文使用 `/zh-cn/blog/`、`/zh-cn/post/<slug>/`、`/zh-cn/category/<slug>/`。列表、分类和正文均生成静态 HTML，语言切换按 WPML 关联 ID 指向实际生成的公开版本，缺译禁用，不回退英文。设置各语言 Canonical、hreflang、HTML lang 和 Open Graph locale，接入 Sitemap 与 Agent Markdown；空语言列表 noindex 且不加入 Sitemap。新增、修改、删除文章、分类或发布状态后必须重建发布；请求失败或返回语言/状态不符会停止构建。详细操作、范围和验收见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。这是 Blog 国际化，不包含全站导航与业务页面翻译。
 
+中文文章的系统占位 slug（如 `translation-51-zh-cn`）在构建时按 WPML 关联 ID 使用对应已发布英文文章的可读 slug；人工设置的中文或自定义 slug 保持不变。旧技术地址在 Nginx 与 Pages 返回 301，保留查询参数，不加入 Sitemap 或 Markdown；WordPress 后台 slug 和 CTE 译文不改动。更新后需重新构建并部署，详见 [Blog 多语言前端指南](docs/BLOG-I18N.md#技术型-slug-的前端修复)。
+
 文章详情的面包屑按分类名称字母顺序选择首个分类并链接到其归档；首个分类为 Uncategorized 或无有效分类时，直接返回 Blog。
 
 文章详情在构建时读取 ACF PRO 的 `articleContent.contentBlocks`，通过 Astro 模块按顺序呈现富文本、标题、图片、图文组合、提示/引用、参数表和行动引导。字段组须启用 WPGraphQL for ACF 并公开 `articleContent`，Flexible Content 布局及字段名必须与 `src/lib/blog.mjs` 的查询匹配；参数表的参数值 GraphQL 字段为 `value`。后台字段变更需同步修改查询。没有内容模块的旧文章使用 WordPress `content`；有模块的文章不会拼接旧正文，未知布局构建时输出警告且不会自动显示。富文本仍执行 HTML 白名单清理，模块链接和图片地址限制为安全协议。静态文章正文以最近一次构建为准，浏览器读取评论时不会覆盖它；发布、更新或删除文章后仍需重新构建部署。

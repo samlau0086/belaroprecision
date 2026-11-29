@@ -10,7 +10,8 @@ export function prefersMarkdown(accept = '') {
   return markdown > 0 && markdown >= quality('text/html');
 }
 
-export function createWorker(pages, site) {
+export function createWorker(pages, site, redirects = []) {
+  const redirectRoutes = new Map(redirects.map(({ alias, target }) => [alias, target]));
   const siteHost = new URL(site).hostname;
   const routes = new Map();
   for (const page of pages) {
@@ -45,6 +46,11 @@ export function createWorker(pages, site) {
       } catch {
         return respond('Bad Request', 400, 'text/plain; charset=utf-8');
       }
+      const redirect = redirectRoutes.get(path);
+      if (redirect) {
+        headers.set('Location', `${redirect}${url.search}`);
+        return respond(null, 301, 'text/html; charset=utf-8');
+      }
       const page = routes.get(path);
       if (!page) {
         headers.set('X-Robots-Tag', 'noindex');
@@ -59,7 +65,8 @@ export function createWorker(pages, site) {
         return respond(null, 301, 'text/html; charset=utf-8');
       }
 
-      if (prefersMarkdown(request.headers.get('Accept') || '')) {
+      if (page.noindex) headers.set('X-Robots-Tag', 'noindex');
+      if (page.markdown !== null && prefersMarkdown(request.headers.get('Accept') || '')) {
         return respond(page.markdown, 200, 'text/markdown; charset=utf-8');
       }
       if (!path.endsWith('/') && !path.endsWith('/index.html')) {

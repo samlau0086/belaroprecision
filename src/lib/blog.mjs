@@ -1,4 +1,4 @@
-import { normalizeBlogLocale, normalizeBlogSlug, localizedBlogPath } from './blog-i18n.mjs';
+import { normalizeBlogLocale, normalizeBlogSlug, localizedBlogPath, resolveBlogSlugs } from './blog-i18n.mjs';
 
 export const blogQuery = `
   query BlogIndex {
@@ -251,7 +251,7 @@ export function fetchBlogCatalog(endpoint) {
     const promise = Promise.all([
       fetchPublishedBlogPosts(endpoint, fetch, 'en-us'),
       fetchPublishedBlogPosts(endpoint, fetch, 'zh-cn'),
-    ]).then(groups => groups.flat());
+    ]).then(groups => resolveBlogSlugs(groups.flat()));
     catalogCache.set(endpoint, promise);
     promise.catch(() => catalogCache.delete(endpoint));
   }

@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { buildMarkdown } from '../scripts/agent-markdown.mjs';
 import { createWorker, prefersMarkdown } from '../deploy/pages-worker.mjs';
 import { buildPages, validatePagesEnvironment } from '../scripts/cloudflare-pages.mjs';
 
@@ -25,6 +27,56 @@ test('Pages 旧文章地址返回 301 并保留查询参数', async () => {
     const response = await worker.fetch(new Request('https://belaroprecision.com/blog/article/hello-world/?source=test', { headers: { Accept: accept } }), {});
     assert.equal(response.status, 301);
     assert.equal(response.headers.get('location'), '/post/hello-world/?source=test');
+  }
+});
+
+test('Pages 中文技术旧地址 GET 和 HEAD 均 301，保留参数且先于内容协商', async () => {
+  const old = '/zh-cn/post/translation-51-zh-cn/';
+  const target = '/zh-cn/post/cnc-guide/';
+  const aliases = [old, old.slice(0, -1), `${old}index.html`];
+  const worker = createWorker([{ path: target, markdown: '# 指南' }], 'https://belaroprecision.com', aliases.map(alias => ({ alias, target })));
+  for (const path of aliases) for (const method of ['GET', 'HEAD']) for (const accept of ['text/html', 'text/markdown']) {
+    const response = await worker.fetch(new Request(`https://belaroprecision.com${path}?source=test`, { method, headers: { Accept: accept } }), {});
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get('location'), `${target}?source=test`);
+    assert.equal(await response.text(), '');
+  }
+  const response = await worker.fetch(new Request(`https://belaroprecision.com${target}`, { headers: { Accept: 'text/markdown' } }), {});
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '# 指南');
+});
+
+test('Pages 构建保留技术 slug 重定向，排除 noindex 的 Markdown 读取', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'belaro-pages-slug-'));
+  const cwd = process.cwd();
+  const dir = pathToFileURL(`${join(temporary, 'dist-pages')}/`);
+  const site = 'https://belaroprecision.com';
+  const old = '/zh-cn/post/translation-51-zh-cn/';
+  const target = '/zh-cn/post/cnc-guide/';
+  try {
+    process.chdir(temporary);
+    for (const path of [old, target, '/zh-cn/blog/']) await mkdir(new URL(`.${path}`, dir), { recursive: true });
+    await writeFile(new URL(`.${old}index.html`, dir), `<meta name="robots" content="noindex, follow"><meta name="belaro-redirect" content="${target}">`);
+    await writeFile(new URL(`.${target}index.html`, dir), '<main><h1>指南</h1><p>加工正文</p></main>');
+    await writeFile(new URL('./zh-cn/blog/index.html', dir), '<meta name="robots" content="noindex, follow"><main>暂无文章</main>');
+    await writeFile(new URL('404.html', dir), '<main>404</main>');
+    await writeFile(new URL('package.json', dir), '{"type":"module"}');
+    const pages = [old, target, '/zh-cn/blog/'].map(pathname => ({ pathname }));
+    await buildMarkdown(pages, dir, site);
+    await buildPages(pages, dir, site);
+    const worker = (await import(new URL('_worker.js', dir))).default;
+    const response = await worker.fetch(new Request(`${site}${old}?x=1`), {});
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get('location'), `${target}?x=1`);
+    assert.equal((await worker.fetch(new Request(`${site}${target}`, { headers: { Accept: 'text/markdown' } }), {})).status, 200);
+    const empty = await worker.fetch(new Request(`${site}/zh-cn/blog/`, { headers: { Accept: 'text/markdown' } }), { ASSETS: { fetch: async () => new Response('暂无文章') } });
+    assert.equal(empty.status, 200);
+    assert.equal(empty.headers.get('x-robots-tag'), 'noindex');
+    assert.match(empty.headers.get('content-type'), /text\/html/);
+    await assert.rejects(access(new URL('_agent-markdown/', dir)));
+  } finally {
+    process.chdir(cwd);
+    await rm(temporary, { recursive: true, force: true });
   }
 });
 

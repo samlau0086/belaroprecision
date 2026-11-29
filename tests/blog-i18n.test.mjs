@@ -5,10 +5,46 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import config from '../astro.config.mjs';
-import { normalizeBlogLocale, normalizeBlogSlug, blogAlternates } from '../src/lib/blog-i18n.mjs';
+import { normalizeBlogLocale, normalizeBlogSlug, blogAlternates, resolveBlogSlugs } from '../src/lib/blog-i18n.mjs';
 import { articlePath, categoryPath, fetchPublishedBlogPosts, fetchBlogPost, fetchBlogPostById, fetchBlogVotes } from '../src/lib/blog.mjs';
 
 const response = data => ({ ok: true, json: async () => ({ data }) });
+
+test('技术 slug 仅按已发布英文 WPML ID 改为可读地址，保留人工命名并拒绝冲突', () => {
+  const en = { databaseId: 51, locale: 'en-us', slug: '3-axis-vs-32-vs-5-axis-cnc-machining', translations: [{ databaseId: 107 }] };
+  const zh = { databaseId: 107, locale: 'zh-cn', slug: 'translation-51-zh-cn', translations: [{ databaseId: 51 }] };
+  const result = resolveBlogSlugs([en, zh]);
+  assert.equal(result[1].slug, en.slug);
+  assert.equal(result[1].legacySlug, zh.slug);
+  assert.equal(zh.slug, 'translation-51-zh-cn');
+  assert.equal(blogAlternates(en, result, 'post')[1].href, articlePath(en.slug, 'zh-cn'));
+  for (const changed of [{ slug: '人工命名' }, { translations: [] }, { slug: 'translation-52-zh-cn' }]) {
+    const post = { ...zh, ...changed };
+    assert.equal(resolveBlogSlugs([en, post])[1], post);
+  }
+  assert.equal(resolveBlogSlugs([zh])[0], zh);
+  assert.throws(() => resolveBlogSlugs([en, zh, { databaseId: 108, locale: 'zh-cn', slug: en.slug }]), /URL 冲突/);
+});
+
+test('技术旧地址生成 Nginx 301 映射，不进入 Sitemap 或 Markdown', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'belaro-slug-'));
+  const old = '/zh-cn/post/translation-51-zh-cn/';
+  const target = '/zh-cn/post/cnc-guide/';
+  try {
+    for (const path of [old, target]) await mkdir(join(temporary, path), { recursive: true });
+    await writeFile(join(temporary, old, 'index.html'), `<html><head><meta name="robots" content="noindex, follow"><meta name="belaro-redirect" content="${target}"></head><body></body></html>`);
+    await writeFile(join(temporary, target, 'index.html'), '<html><body><main><h1>加工指南</h1><p>正文</p></main></body></html>');
+    await config.integrations[0].hooks['astro:build:done']({ pages: [old, target].map(pathname => ({ pathname })), dir: pathToFileURL(`${temporary}/`) });
+    const redirects = JSON.parse(await readFile(join(temporary, '_agent-markdown/blog-redirects.json'), 'utf8'));
+    assert.deepEqual(redirects, [old, old.slice(0, -1), `${old}index.html`].map(alias => ({ alias, target })));
+    assert.match(await readFile(join(temporary, '_agent-markdown/agent-markdown.conf'), 'utf8'), /map \$uri \$blog_redirect_uri/);
+    const sitemap = await readFile(join(temporary, 'sitemap.xml'), 'utf8');
+    assert.doesNotMatch(sitemap, /translation-51/);
+    assert.match(sitemap, /cnc-guide/);
+    await assert.rejects(readFile(join(temporary, '_agent-markdown/0.md')));
+    assert.match(await readFile(join(temporary, '_agent-markdown/1.md'), 'utf8'), /加工指南/);
+  } finally { await rm(temporary, { recursive: true, force: true }); }
+});
 
 test('空中文列表 noindex，不加入 Sitemap 或 Markdown 路由', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'belaro-i18n-sitemap-'));

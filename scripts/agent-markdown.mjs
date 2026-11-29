@@ -55,6 +55,7 @@ export async function buildMarkdown(pages, dir, site) {
   const output = new URL('_agent-markdown/', dir);
   await mkdir(output, { recursive: true });
   const routes = [];
+  const redirects = [];
   const seenPaths = new Set();
   for (const [index, { pathname }] of pages.entries()) {
     const path = new URL(pathname, site).pathname;
@@ -63,6 +64,15 @@ export async function buildMarkdown(pages, dir, site) {
     seenPaths.add(path);
     const canonical = path.endsWith('/') ? path : `${path}/`;
     const html = await readFile(new URL(`.${canonical}index.html`, dir), 'utf8');
+    const redirect = parseHTML(html).document.querySelector('meta[name="belaro-redirect"]')?.getAttribute('content');
+    if (redirect) {
+      // 只接受本地中文文章路径，禁止外部跳转和 Nginx 配置注入。
+      if (!/^\/zh-cn\/post\/(?:[a-zA-Z0-9_-]|%[0-9A-Fa-f]{2})+\/$/.test(redirect) || !/^\/zh-cn\/post\/translation-[1-9][0-9]*-zh-cn\/$/.test(canonical)) {
+        throw new Error('文章重定向路径无效');
+      }
+      for (const alias of [canonical, canonical.slice(0, -1), `${canonical}index.html`]) redirects.push({ alias, target: redirect });
+      continue;
+    }
     if (/<meta\s+name="robots"\s+content="[^"]*noindex/i.test(html)) continue;
     const filename = `${index}.md`;
     await writeFile(new URL(filename, output), pageMarkdown(html, new URL(canonical, site).href));
@@ -71,5 +81,6 @@ export async function buildMarkdown(pages, dir, site) {
       routes.push({ alias, target });
     }
   }
-  await writeFile(new URL('agent-markdown.conf', output), `${negotiationConfig()}\nmap "$agent_markdown:$uri" $agent_markdown_uri {\n    default "";\n${routes.map(({ alias, target }) => `    "1:${alias}" "${target}";`).join('\n')}\n}\n`);
+  await writeFile(new URL('blog-redirects.json', output), JSON.stringify(redirects));
+  await writeFile(new URL('agent-markdown.conf', output), `${negotiationConfig()}\nmap $uri $blog_redirect_uri {\n    default "";\n${redirects.map(({ alias, target }) => `    "${alias}" "${target}";`).join('\n')}\n}\n\nmap "$agent_markdown:$uri" $agent_markdown_uri {\n    default "";\n${routes.map(({ alias, target }) => `    "1:${alias}" "${target}";`).join('\n')}\n}\n`);
 }

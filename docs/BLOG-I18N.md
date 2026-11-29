@@ -12,6 +12,23 @@
 
 英文旧 URL 不变。支持中文及 WordPress 百分号编码 slug，路径生成时统一解码校验再编码。分类只列出当前语言已发布文章实际使用的分类，没有文章的分类不生成归档。
 
+### 技术型 slug 的前端修复
+
+- 仅对严格匹配 `translation-<英文原文ID>-zh-cn` 的中文文章，且 WPML 关联 ID 确认对应英文原文已在本次公开构建中存在时，使用英文原文 slug 作为中文公开 URL。手工命名不变，未确认关联时不猜测；新路径或旧地址发生冲突时停止构建。
+- 例如英文 51 的 slug 为 `3-axis-vs-32-vs-5-axis-cnc-machining`，中文公开地址由 `/zh-cn/post/translation-51-zh-cn/` 改为 `/zh-cn/post/3-axis-vs-32-vs-5-axis-cnc-machining/`。语言已由目录区分，无需在 slug 中重复添加语言代码。
+- 列表、分类、切换入口、Canonical、hreflang 与 Sitemap 使用同一公开地址；评论仍按中文文章数据库 ID 读取与提交。此方案不写 WordPress，不修改后台 slug、CTE 任务或译文内容。
+- 构建时生成旧地址占位 HTML（noindex、Canonical 与 meta refresh，供本地静态预览兜底），并在内部 `_agent-markdown/blog-redirects.json` 保存精确映射。Nginx 的既有生成配置与 Pages Worker 使用该映射返回真正 HTTP 301；带斜杠、无斜杠和 `/index.html` 三种旧地址均保留查询参数。旧地址不进入 Sitemap 或 Markdown。
+- 必须重新构建并部署整个产物；VPS 同时需使用本次更新的 `deploy/nginx.conf`（现有 Docker 镜像流程会包含它）。本地 `astro preview` 的 meta refresh 不能代替生产 301 验收。后续若手工修改后台 slug 或修改英文原文 slug，需额外维护历史 URL 迁移规则，本规则不保存任意改名历史。
+
+部署后检查旧地址返回 `301`、`Location` 指向新地址且保留查询参数，新地址返回 `200`，并检查语言互切、Canonical、hreflang 和 Sitemap 中不再使用技术地址。
+
+2026-11-29 slug 修复验证记录：
+
+- `node --test tests/blog.test.mjs tests/blog-i18n.test.mjs tests/blog-acf.test.mjs tests/deployment.test.mjs`：26 项通过。模拟构建覆盖技术旧地址、新地址、列表/分类、Canonical、语言互切和中文评论 ID；子进程排版 2 项、Agent 发现/Markdown 4 项通过，37 个非重定向 HTML 页面 × 8 种宽度共 296 次检查通过。
+- `node --test --test-name-pattern='Pages 内容|Pages 旧|Pages 中文|Pages Worker|Pages 构建' tests/cloudflare-pages.test.mjs`：7 项通过，包括临时 Pages 产物生成、Worker 的 GET/HEAD 301、查询参数、HTML/Markdown 请求，以及 noindex 空列表的 HTML 访问。未运行依赖真实 `dist-pages` 的生产产物检查。
+- 初次回归暴露的重定向占位页自动跳转干扰字号取样、新增测试文章后固定数量与评论 ID 模拟值失效，均已修正并重跑通过。
+- 真实 `npm run build` 因访问 WordPress 的 `Connect Timeout Error` 失败；真实 Nginx HTTP 测试因未配置运行环境跳过。未部署或写入后台，不能将模拟通过视为线上验收。项目无独立类型检查或 ESLint 脚本，本轮未执行这两项。
+
 ## 2. 数据读取与缺译行为
 
 - 构建时以 WPGraphQL 的 `where.language` 分别分页读取 `en-us` 和 `zh-cn` 的 `PUBLISH` 文章，包含 ACF 模块、分类及 WPML `translations.databaseId`。依赖当前已安装的 WPML GraphQL、WPGraphQL for ACF 等插件及其字段；缺字段、请求失败、分页停滞或返回错误语言/状态时停止构建，不发布混合语言或不完整产物。

@@ -33,7 +33,12 @@ test('全站文字至少 16px，桌面和移动端均无横向溢出', async () 
   const root = process.env.TYPOGRAPHY_DIST
     ? pathToFileURL(resolve(process.env.TYPOGRAPHY_DIST) + sep)
     : new URL('../dist/', import.meta.url);
-  const pages = (await readdir(root, { recursive: true })).filter(file => file.endsWith('.html'));
+  const pages = [];
+  for (const file of (await readdir(root, { recursive: true })).filter(file => file.endsWith('.html'))) {
+    const html = await readFile(new URL(file.replaceAll('\\', '/'), root), 'utf8');
+    // 重定向占位页不检查排版；其 meta refresh 会在取样时销毁浏览器上下文。
+    if (!/<meta\s+name="belaro-redirect"/.test(html)) pages.push(file);
+  }
   assert.ok(pages.length > 0, '请先构建站点');
   const server = createServer(async (req, res) => {
     try {

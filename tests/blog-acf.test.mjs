@@ -161,6 +161,10 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       language: { code: 'zh-cn' }, translations: [{ databaseId: 3 }] }] },
     articleContent: { contentBlocks: [{ __typename: type('RichText'), content: '<p>中文模块正文</p><script>bad()</script>' }] },
   }];
+  posts.push({ ...posts[1], databaseId: 51, slug: '3-axis-vs-32-vs-5-axis-cnc-machining', title: 'CNC guide',
+    categories: { nodes: [] }, translations: [{ databaseId: 107 }] });
+  chinesePosts.push({ ...chinesePosts[0], databaseId: 107, slug: 'translation-51-zh-cn', title: 'CNC 加工对比',
+    translations: [{ databaseId: 51 }] });
   const output = await mkdtemp(join(tmpdir(), 'belaro-acf-test-'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -233,6 +237,18 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     assert.doesNotMatch(chineseList, /ACF article|>Legacy<\/a>/);
     const chineseCategory = await readFile(join(output, 'zh-cn/category/工程技术/index.html'), 'utf8');
     assert.match(chineseCategory, /中文摘要/);
+    const readablePath = '/zh-cn/post/3-axis-vs-32-vs-5-axis-cnc-machining/';
+    const readableHtml = await readFile(join(output, readablePath, 'index.html'), 'utf8');
+    assert.ok(readableHtml.includes(`rel="canonical" href="https://belaroprecision.com${readablePath}"`));
+    for (const html of [chineseList, chineseCategory, readableHtml, sitemap]) {
+      assert.ok(html.includes(readablePath));
+      assert.doesNotMatch(html, /translation-51-zh-cn/);
+    }
+    const oldHtml = await readFile(join(output, 'zh-cn/post/translation-51-zh-cn/index.html'), 'utf8');
+    assert.match(oldHtml, /name="robots" content="noindex, follow"/);
+    const redirects = JSON.parse(await readFile(join(output, '_agent-markdown/blog-redirects.json'), 'utf8'));
+    assert.equal(redirects.length, 3);
+    assert.ok(redirects.every(item => item.target === readablePath));
     assert.match(sitemap, /\/zh-cn\/post\//);
     let chromium;
     try { ({ chromium } = await import('playwright')); } catch {
@@ -266,10 +282,10 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       });
       await page.route('**/graphql', route => {
         const { query, variables } = JSON.parse(route.request().postData());
-        const runtimePost = variables.slug === '101' ? chinesePosts[0] : posts[0];
+        const runtimePost = [...posts, ...chinesePosts].find(post => String(post.databaseId) === variables.slug) || posts[0];
         if (query.includes('BlogPost') || query.includes('BlogVotes')) {
           assert.match(query, /idType: DATABASE_ID/);
-          assert.ok(['1', '101'].includes(variables.slug));
+          assert.ok(['1', '101', '51', '107'].includes(variables.slug));
         }
         graphqlRequests.push(query);
         if (query.includes('CreateBlogComment')) {
@@ -305,7 +321,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
         await selected.filter({ hasText: 'Category 2' }).waitFor();
         await page.getByRole('link', { name: 'All articles', exact: true }).click();
         assert.equal(new URL(page.url()).pathname, '/blog/');
-        assert.equal(await page.locator('[data-blog-card]:visible').count(), 2);
+        assert.equal(await page.locator('[data-blog-card]:visible').count(), posts.length);
         await page.goto(`${baseUrl}/category/${categorySlugs[1]}/`);
         await selected.filter({ hasText: 'Category 2' }).waitFor();
         assert.equal(await page.locator('[data-blog-card]:visible h2').textContent(), 'Legacy');
@@ -314,6 +330,13 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       }
       assert.deepEqual(graphqlRequests, [], '类目切换不请求 GraphQL');
+      await page.goto(`${baseUrl}/zh-cn/post/translation-51-zh-cn/`);
+      await page.waitForURL(`**${readablePath}`);
+      assert.equal(await page.locator('[data-article-title]').textContent(), 'CNC 加工对比');
+      await page.locator('.blog-languages a[lang="en-US"]').click();
+      assert.equal(new URL(page.url()).pathname, '/post/3-axis-vs-32-vs-5-axis-cnc-machining/');
+      await page.locator('.blog-languages a[lang="zh-CN"]').click();
+      assert.equal(new URL(page.url()).pathname, readablePath);
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         await page.goto(`${baseUrl}/zh-cn/blog/`);
