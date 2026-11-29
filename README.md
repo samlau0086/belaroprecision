@@ -645,6 +645,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 新增 [Agent 一键翻译工作流](docs/BLOG-TRANSLATION.md#9-agent-一键翻译已有-cte-任务实验性适配器)：以后可对 Agent 说“翻译文章 ID 123 并回填待审核译文”，由当前 Agent 自动读取已有中文 CTE 任务、翻译、校验和保存未完成任务，无需手动导出或导入 ZIP。新增 `job-config`、`job-export`、`job-validate`、`job-save --write` 命令；CLI 本身不调用模型，无新增依赖或模型密钥。分类仍使用原分类流程。
 
+独立的任务准备入口（2026 年 11 月 29 日）：新增 `wordpress/mu-plugins/belaro-agent-cte-prepare.php` 和 `job-prepare <英文文章ID> [--write]`。默认仅只读预检；显式写入时为没有任何译文/任务关联的英文原文创建本地中文空任务，固定分配给用户名 `translator`，动态读取用户 ID。依赖独立默认关闭的 `BELARO_CTE_PREPARE_ENABLED` PHP 常量和 `belaro_prepare_blog_translation` 权限，仅适配已核对源码的 WPML 5.4.1。不替换其他翻译员任务、不覆盖人工内容、不完成或发布；已有合规空任务返回 `existing`。为防止 WPML 创建 hook 派发 ATE，本版在 ATE 账号可用时保守拒绝新建，也拒绝已有其他语言译文/占位的场景。部署、授权、限制和真实联调步骤见翻译指南第 9 节。38 项本地回归测试通过（含 PHP 替身），真实 WPML 创建及保存仍未完成验收；未部署、未给文章 56 新建任务。无需新增 Node 环境变量、依赖或模型 API。
+
 该功能是**默认关闭的实验性 WPML 适配器**。已在本站 WPML 5.4.1 验证配置能力接口，真实任务读取及未完成保存尚未完成兼容验收。需额外部署 `wordpress/mu-plugins/belaro-agent-cte.php`，先用 `job-config` 检查能力，再在测试环境 `wp-config.php` 中显式设置 `BELARO_CTE_JOBS_ENABLED` 为 `true`；测试通过后才考虑生产启用。仅接收分配给接口账号、所有译文字段为空且字段完成标记为 0、状态为等待翻译或翻译中的本地 CTE 任务，不创建任务、不覆盖人工译文、不完成任务、不发布或部署。版本与并发检查不能替代 WPML 事务，执行期间不要同时编辑同一任务；失败不自动重试。旧版接口会拒绝空白的 `In progress` 任务；需重新上传更新后的同名 MU 插件，仅更新本地脚本无效，无需删除或重建任务。
 
 新增 [Blog 翻译部署与操作指南](docs/BLOG-TRANSLATION.md)：通过专用 MU 插件 REST 接口和本地 Node 脚本，把英文文章、分类及 ACF `content_blocks` 中的白名单文字交给 Agent 翻译，再建立 WPML 简体中文关联。无需 GraphQL 写入或新增模型 API Key。文章仅写中文草稿，分类没有草稿状态；优先翻译父分类和文章依赖分类。接口限制权限、校验版本和数字序列、不覆盖人工译文或已发布译文，并对 ACF 写入回读校验。

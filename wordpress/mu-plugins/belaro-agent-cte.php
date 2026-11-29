@@ -32,7 +32,7 @@ function require_ready()
 }
 
 /** 不猜测任务、不创建任务、不切换编辑器，只接受已分配给当前翻译员的本地 CTE 任务。 */
-function snapshot($post_id, $allow_filled = false)
+function snapshot($post_id, $allow_filled = false, $expected_translator = null)
 {
     require_ready();
     $config = \Belaro\Translation\languages();
@@ -50,7 +50,9 @@ function snapshot($post_id, $allow_filled = false)
     // WPML 打开或领取空任务后也可能标记为翻译中；是否可首次写入仍由下方逐字段空值/进度检查决定。
     $allowed_status = [ICL_TM_WAITING_FOR_TRANSLATOR, ICL_TM_IN_PROGRESS];
     \Belaro\Translation\check(isset($job->status) && in_array((int) $job->status, $allowed_status, true) && empty($job->completed), '任务已完成或不是等待翻译/翻译中状态。', 409);
-    \Belaro\Translation\check((int) ($job->translator_id ?? 0) === get_current_user_id() && get_current_user_id() > 0, '任务必须分配给当前接口账号；不能代替其他翻译员写入。', 403);
+    // 准备接口仅以固定 translator 核查空任务；翻译读写入口始终使用当前接口账号。
+    $translator_id = $expected_translator === null ? get_current_user_id() : $expected_translator;
+    \Belaro\Translation\check((int) ($job->translator_id ?? 0) === $translator_id && $translator_id > 0, '任务翻译员与预期账号不符；不能代替其他翻译员写入。', 403);
     $editors = wpml_tm_load_old_jobs_editor();
     \Belaro\Translation\check(is_object($editors) && is_callable([$editors, 'get']) && $editors->get($job_id) === 'wpml', '只允许明确使用经典编辑器的任务；不自动迁移 ATE。', 409);
     $target_id = (int) apply_filters('wpml_object_id', $post_id, 'post', false, $config['target']);

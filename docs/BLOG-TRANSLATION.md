@@ -201,7 +201,7 @@ Agent 先检查真实文件的版本、源和目标语言、任务标识、字�
 
 本仓库完成了适配器、CLI 和替身回归测试；已在本站 WPML 5.4.1 验证配置能力接口，**真实任务读取、字段结构、编辑器识别及未完成保存尚未完成兼容验收**。适配器标记为 `experimental-partial-cte-v1`，默认关闭。能力检查通过不等于真实兼容，必须先进行下面的测试环境验收。
 
-只处理普通文章的已有本地 CTE 中文任务，不创建或分配任务、不迁移 ATE、不翻译分类任务。只接受等待翻译（Waiting）或翻译中（In progress）、所有译文字段为空且所有字段完成标记为 0、分配给当前接口账号的任务；目标中文文章必须不存在或为可编辑草稿。任务已有人工内容或字段完成进度、已完成、分配给其他账号，或中文文章已发布/待审/私密时拒绝，不适用于自动更新已上线文章。允许翻译中状态不表示允许与后台编辑并发执行。
+翻译读写只处理普通文章的已有本地 CTE 中文任务，不隐式创建或分配任务、不迁移 ATE、不翻译分类任务。只接受等待翻译（Waiting）或翻译中（In progress）、所有译文字段为空且所有字段完成标记为 0、分配给当前接口账号的任务；目标中文文章必须不存在或为可编辑草稿。任务已有人工内容或字段完成进度、已完成、分配给其他账号，或中文文章已发布/待审/私密时拒绝，不适用于自动更新已上线文章。允许翻译中状态不表示允许与后台编辑并发执行。需要新建并指定翻译员时，使用下方独立的“任务准备接口”，不能通过 `job-export` 创建。
 
 2026 年 11 月 29 日兼容修复：文章 56 的任务显示 `In progress (sam)`，旧接口因状态检查返回 409。新版允许上述空白翻译中任务，但仍需通过账号、字段、草稿及版本检查。将更新后的 `wordpress/mu-plugins/belaro-agent-cte.php` 重新上传至服务器 `wp-content/mu-plugins/belaro-agent-cte.php`；仅更新本地 Node 脚本不会修复线上检查。无需清空、删除或重建任务；部署后重新读取新包，不能重试旧版本写入。
 
@@ -260,11 +260,63 @@ CTE 内容覆盖范围取决于真实任务：只翻译任务实际包含的字�
 
 CLI 不回显服务端完整错误响应，以免代理响应泄漏敏感信息。由管理员安全检查后台日志或接口错误，提供脱敏后的原因。写入锁只协调本接口，版本校验不锁定 WPML UI，不提供跨插件事务回滚；即使返回失败也可能已经部分保存。进程异常留下锁时，由管理员确认无进行中操作后处理对应文章锁，不批量删除锁或反复发送旧包。失败后不自动改用旧文章 JSON 保存。
 
+### 独立任务准备接口：创建并指定 translator（实验性）
+
+2026 年 11 月 29 日，依据用户提供的 `sitepress-multilingual-cms.zip` 源码（`sitepress.php` 声明 WPML **5.4.1**），新增 `wordpress/mu-plugins/belaro-agent-cte-prepare.php`。这是针对该版本内部 API 的适配，不是 WPML 官方稳定写入 REST API；其他版本一律拒绝，升级 WPML 后必须重新核对和联调。**本地替身测试通过，真实创建、邮件通知、ACF 字段、CTE 编辑器及保存尚未完成端到端验收；本轮未部署、未给文章 56 建任务。**
+
+接口与翻译保存分离：
+
+| 接口 / 命令 | 行为 |
+| --- | --- |
+| `GET /wp-json/belaro/v1/translations/cte/prepare/56` / `job-prepare 56` | 只读预检，返回文章 ID、固定用户名及实际用户 ID、状态、语言和版本 |
+| `POST /wp-json/belaro/v1/translations/cte/prepare/56` / `job-prepare 56 --write` | CLI 先 GET，再携带预检 `version` 和 `translator: "translator"` POST 一次；只创建空任务 |
+| `job-export` / `job-save` | 行为不变，始终要求任务分配给当前接口账号；准备权限不允许代替别人翻译 |
+
+用户名固定为 `translator`，用户 ID 在站点动态查询，不硬编码为 `2`。必须具备 WordPress `translate` 与原文编辑权限，并在 WPML 配置实际 `en-us → zh-cn`（或站点默认 `en → zh-cn`）语言对，不使用管理员语言对豁免，不自动创建账号或授权。
+
+#### 部署和授权
+
+1. 先在备份完备的测试站部署三个文件到 `wp-content/mu-plugins/` 顶层：原有 `belaro-agent-translation.php`、本轮更新的 `belaro-agent-cte.php`、新增的 `belaro-agent-cte-prepare.php`。保留其他插件；不要把 WPML 源码 ZIP 或解压目录上传到 MU 插件目录。
+2. 保留 `BELARO_CTE_JOBS_ENABLED`，在测试站 `wp-config.php` 启动 WordPress 前显式增加独立开关：
+
+   ```php
+   define('BELARO_CTE_JOBS_ENABLED', true);
+   define('BELARO_CTE_PREPARE_ENABLED', true);
+   ```
+
+   准备开关默认关闭。撤销时设为 `false` 或移除；不删除已有任务。插件和 Agent 不自动修改服务器配置。
+3. 准备接口除原有 HTTPS、认证、`belaro_translate_blog`、`edit_posts` 和原文编辑权限，还要求 **`belaro_prepare_blog_translation`**。由管理员明确选择授权对象，不默认授予整个翻译员角色。若确实希望 `translator` 同时承担任务准备与翻译，可在服务器核对账号后执行：
+
+   ```bash
+   wp user add-cap translator belaro_prepare_blog_translation
+   ```
+
+   该命令只授予新增管理权限，不代替原角色权限及 WPML 语言对设置；需要时用 `wp user remove-cap translator belaro_prepare_blog_translation` 撤销。本轮不自动执行。也可仅授权另一个专用管理接口账号，准备后换回 `translator` 的本地凭证执行翻译；不得用准备权限绕过任务归属。
+4. 沿用 `.env.translation`，没有新增 Node 环境变量、模型 API、数据库 Migration 或依赖。服务器开关是 PHP 常量，不写进前端环境变量。执行 `job-config` 检查原 CTE 能力，再对**没有任何译文或任务的测试英文文章**执行：
+
+   ```powershell
+   node --env-file=.env.translation scripts/blog-translation.mjs job-prepare 123
+   node --env-file=.env.translation scripts/blog-translation.mjs job-prepare 123 --write
+   ```
+
+   第一条仅预检；返回 `ready` 才可创建。第二条返回 `created` 和新任务 ID；若已有符合要求的空白本地 CTE 任务且属于 `translator`，返回 `existing`，CLI 不再 POST。两种结果都**不是完成翻译或发布**。任务可能触发 WPML 正常任务/邮件通知 hook，需要在测试环境核查。
+5. 用 `translator` 凭证执行原有 `job-export → Agent 翻译 → job-validate → job-save --write`，在 CTE 验证空任务归属、右侧译文和可编辑性，核对完整 ACF 字段、原文未改、无重复任务/中文文章、未完成/未发布。再次运行准备预检应返回 `existing`；填写译文后应拒绝。真实联调通过后，再由管理员安排生产部署。文章 56 是否仍有取消残留必须重新预检，不根据旧截图推断。
+
+#### 保守限制与故障处理
+
+- 目标代码固定 `zh-cn`，保留源 `en-us` / `en`。仅支持普通英文原文，不创建分类任务。
+- 新建只接受翻译组内仅有原文、没有中文文章、没有其他语言关联/占位、没有残留中文翻译状态的场景。WPML `send_jobs` 会为其他已有译文补基线任务，所以当前不处理已有其他语言译文的原文；此类文章请在 WPML 人工准备任务。
+- 新建要求文章策略明确为 CTE，旧 CTE 编辑器选项为 `wpml`，且 `WPML_TM_ATE_Status::is_account_usable()` 为 `false`。**即使文章选择 CTE，只要站点 ATE 账号可用，本版仍保守拒绝新建**，防止创建 hook 派发 ATE；不自动停用 ATE、不改全局设置。此时使用 WPML 后台人工准备 CTE，再走原翻译流程，而不是为通过检查盲目停用站点服务。
+- 使用源码中 `wpml_tm_load_job_factory()->create_local_post_job(..., translator_id, 1)` 创建本地手动任务。仅对本次刚建的空任务通过编辑器 API 设置 `none → wpml`，检查语言、状态、本地服务、翻译员及字段后回读确认；不迁移已有 ATE。
+- 已有其他翻译员任务、人工译文、完成进度、完成任务、远程/自动任务或残留状态时直接停止，不取消、不抢占、不重新分配。已存在合规空任务只返回其信息，不重新创建。
+- 创建与保存共用每文章 Agent 锁，POST 重新预检并核对版本。锁不覆盖 WPML UI、其他插件或所有后台进程，不是事务隔离；执行期间禁止同时编辑、领取、分配或自动处理同一文章。
+- HTTP 409 表示冲突或不符合上述限制；503 表示开关、版本或能力不符；403 表示权限；422 表示请求无效。任何创建错误、超时、网络中断都可能已部分创建。**停止并核对任务列表及关联，不自动重试、删除任务、清理表或回滚**。修复后重新只读预检，人工确认才能再次写入；不要重复发送旧 POST。
+
 ### 本地测试
 
 ```powershell
 $env:PHP_BINARY='你的 PHP 可执行文件绝对路径'
-node --test tests/blog-cte.test.mjs tests/blog-translation.test.mjs
+node --test tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-translation.test.mjs
 ```
 
 包含任务读写流程、显式写入、默认关闭、REST 权限、版本冲突、防覆盖、编码/参数校验和回读失败等替身用例。不代表真实 WPML 兼容、生产发布或浏览器验收通过。没有 PHP 时相关测试会跳过，需另行补跑。
@@ -272,3 +324,5 @@ node --test tests/blog-cte.test.mjs tests/blog-translation.test.mjs
 2026 年 11 月 29 日本地验证：`node --test tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog-acf.test.mjs tests/blog-i18n.test.mjs tests/blog.test.mjs tests/deployment.test.mjs` 的 43 项主测试全部通过；PHP 子测试使用 PHP 8.4.11 实际执行，包含默认关闭场景。ACF 模拟后台构建及附带页面检查通过，其真实 Nginx HTTP 子测试因未配置环境跳过。新插件与 PHP 测试文件的 `php -l`、CLI `help` 和 `git diff --check` 通过。未执行未配置的独立 TypeScript/ESLint 命令，未操作真实 WPML 或部署生产。
 
 同日空白翻译中任务修复验证：`node --test tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog.test.mjs tests/blog-i18n.test.mjs` 的 35 项测试全部通过，无跳过；PHP 8.4.11 实际执行 CTE 的 19 个替身场景及默认关闭检查。覆盖翻译中空任务读取/保存、人工译文/字段进度/其他账号/发布目标拒绝、仅状态变化导致的版本冲突。新插件和 PHP 测试文件的 `php -l`、`git diff --check` 通过。此次未部署服务器插件、未写入文章 56，也未重新执行生产构建；仍需部署后真实联调。
+
+同日任务准备接口验证：`node --test tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog.test.mjs tests/blog-i18n.test.mjs` 的 38 项主测试全部通过，无跳过；PHP 8.4.11 实际运行新增准备接口替身、独立默认关闭和错误版本检查。覆盖预检无写入、固定账号、独立权限、语言对、重复创建保护、旧任务拒绝、ATE 拒绝、版本/共享锁冲突、部分创建与回读失败不重试。更新/新增插件和新增 PHP 测试文件语法检查通过。只核对用户提供源码并运行本地测试，不能据此宣称真实 WPML 创建、保存或上线验收通过；未执行与本次 CLI/MU 插件改动无关的前端生产构建。
