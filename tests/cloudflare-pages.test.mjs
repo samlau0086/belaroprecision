@@ -30,6 +30,53 @@ test('Pages 旧文章地址返回 301 并保留查询参数', async () => {
   }
 });
 
+test('Pages 中文文章及分类的编码路径、别名与 HEAD 正常匹配', async () => {
+  const site = 'https://belaroprecision.com';
+  const pages = ['/zh-cn/post/三轴与五轴加工对比/', '/zh-cn/category/工程技术/'].map(path => ({
+    path: new URL(path, site).pathname, markdown: '# 中文内容',
+  }));
+  const worker = createWorker(pages, site);
+  const calls = [];
+  const env = { ASSETS: { fetch: async request => {
+    calls.push(request);
+    const known = pages.some(page => page.path === new URL(request.url).pathname);
+    return new Response(request.method === 'HEAD' ? null : known ? '<main>中文内容</main>' : '404', { status: known ? 200 : 404 });
+  } } };
+  for (const page of pages) {
+    const variants = [page.path, decodeURIComponent(page.path), page.path.replace(/%[0-9A-F]{2}/g, value => value.toLowerCase())];
+    for (const variant of variants) {
+      for (const path of [variant, `${variant}index.html`, variant.slice(0, -1)]) {
+        for (const method of ['GET', 'HEAD']) for (const accept of ['text/html', 'text/markdown']) {
+          const before = calls.length;
+          const result = await worker.fetch(new Request(`${site}${path}?source=test`, { method, headers: { Accept: accept } }), env);
+          const redirect = !path.endsWith('/') && !path.endsWith('/index.html') && accept === 'text/html';
+          assert.equal(result.status, redirect ? 301 : 200, `${path} ${method} ${accept}`);
+          if (redirect) assert.equal(result.headers.get('location'), `${page.path}?source=test`);
+          else {
+            assert.match(result.headers.get('content-type'), accept === 'text/html' ? /^text\/html/ : /^text\/markdown/);
+            assert.equal(await result.text(), method === 'HEAD' ? '' : accept === 'text/html' ? '<main>中文内容</main>' : '# 中文内容');
+          }
+          assert.equal(calls.length - before, !redirect && accept === 'text/html' ? 1 : 0);
+          if (calls.length > before) {
+            assert.equal(new URL(calls.at(-1).url).pathname, page.path, '读取静态文件必须保留编码路径');
+            assert.equal(calls.at(-1).method, method);
+          }
+        }
+      }
+    }
+    assert.equal((await worker.fetch(new Request(`${site}${page.path.replaceAll('%', '%25')}`), env)).status, 404, '不进行二次解码');
+  }
+  for (const path of ['/zh-cn/post/%ZZ/', '/zh-cn/post/%E4/']) {
+    assert.equal((await worker.fetch(new Request(`${site}${path}`), env)).status, 400);
+  }
+  assert.equal((await worker.fetch(new Request(`${site}/zh-cn/post/不存在/`), env)).status, 404);
+  const alias = `/zh-cn/post/${encodeURIComponent('旧中文地址')}/`;
+  const redirected = createWorker(pages, site, [{ alias, target: pages[0].path }]);
+  const response = await redirected.fetch(new Request(`${site}${alias}?source=test`), {});
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get('location'), `${pages[0].path}?source=test`);
+});
+
 test('Pages 中文技术旧地址 GET 和 HEAD 均 301，保留参数且先于内容协商', async () => {
   const old = '/zh-cn/post/translation-51-zh-cn/';
   const target = '/zh-cn/post/cnc-guide/';
@@ -52,16 +99,18 @@ test('Pages 构建保留技术 slug 重定向，排除 noindex 的 Markdown 读�
   const dir = pathToFileURL(`${join(temporary, 'dist-pages')}/`);
   const site = 'https://belaroprecision.com';
   const old = '/zh-cn/post/translation-51-zh-cn/';
-  const target = '/zh-cn/post/cnc-guide/';
+  const target = `/zh-cn/post/${encodeURIComponent('三轴与五轴加工对比')}/`;
+  const category = `/zh-cn/category/${encodeURIComponent('工程技术')}/`;
   try {
     process.chdir(temporary);
-    for (const path of [old, target, '/zh-cn/blog/']) await mkdir(new URL(`.${path}`, dir), { recursive: true });
+    for (const path of [old, target, category, '/zh-cn/blog/']) await mkdir(new URL(`.${path}`, dir), { recursive: true });
     await writeFile(new URL(`.${old}index.html`, dir), `<meta name="robots" content="noindex, follow"><meta name="belaro-redirect" content="${target}">`);
     await writeFile(new URL(`.${target}index.html`, dir), '<main><h1>指南</h1><p>加工正文</p></main>');
+    await writeFile(new URL(`.${category}index.html`, dir), '<main><h1>工程技术</h1><p>分类正文</p></main>');
     await writeFile(new URL('./zh-cn/blog/index.html', dir), '<meta name="robots" content="noindex, follow"><main>暂无文章</main>');
     await writeFile(new URL('404.html', dir), '<main>404</main>');
     await writeFile(new URL('package.json', dir), '{"type":"module"}');
-    const pages = [old, target, '/zh-cn/blog/'].map(pathname => ({ pathname }));
+    const pages = [old, target, category, '/zh-cn/blog/'].map(pathname => ({ pathname }));
     await buildMarkdown(pages, dir, site);
     await buildPages(pages, dir, site);
     const worker = (await import(new URL('_worker.js', dir))).default;
@@ -69,6 +118,23 @@ test('Pages 构建保留技术 slug 重定向，排除 noindex 的 Markdown 读�
     assert.equal(response.status, 301);
     assert.equal(response.headers.get('location'), `${target}?x=1`);
     assert.equal((await worker.fetch(new Request(`${site}${target}`, { headers: { Accept: 'text/markdown' } }), {})).status, 200);
+    const env = { ASSETS: { fetch: async request => {
+      try {
+        const html = await readFile(new URL(`.${new URL(request.url).pathname}index.html`, dir), 'utf8');
+        return new Response(request.method === 'HEAD' ? null : html);
+      } catch { return new Response(null, { status: 404 }); }
+    } } };
+    for (const path of [target, category]) for (const method of ['GET', 'HEAD']) {
+      const html = await worker.fetch(new Request(`${site}${path}`, { method }), env);
+      assert.equal(html.status, 200);
+      assert.match(html.headers.get('content-type'), /^text\/html/);
+      assert.equal((await html.text()).length > 0, method === 'GET');
+      const markdown = await worker.fetch(new Request(`${site}${path}`, { method, headers: { Accept: 'text/markdown' } }), {});
+      assert.equal(markdown.status, 200);
+      const body = await markdown.text();
+      if (method === 'HEAD') assert.equal(body, '');
+      else assert.ok(body.startsWith(`Source: ${site}${path}`));
+    }
     const empty = await worker.fetch(new Request(`${site}/zh-cn/blog/`, { headers: { Accept: 'text/markdown' } }), { ASSETS: { fetch: async () => new Response('暂无文章') } });
     assert.equal(empty.status, 200);
     assert.equal(empty.headers.get('x-robots-tag'), 'noindex');

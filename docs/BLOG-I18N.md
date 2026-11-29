@@ -12,6 +12,28 @@
 
 英文旧 URL 不变。支持中文及 WordPress 百分号编码 slug，路径生成时统一解码校验再编码。分类只列出当前语言已发布文章实际使用的分类，没有文章的分类不生成归档。
 
+### Pages 中文 slug 404 修复
+
+2026-11-29 修复 Pages Worker 路由编码不一致：构建提供的路径是百分号编码 URL，而请求路径查找前已解码为中文，原先因此匹配不到已生成的文章及分类。现在注册路由及重定向别名时同样只解码一次；读取静态 HTML、目录补斜杠的 `Location`、Markdown Source 和 Canonical 保留原有编码 URL，不修改后台数据或语言关联。不递归解码请求，错误编码返回 400，未知路径及内部文件仍返回 404。
+
+专项回归无需真实后台或预先构建：
+
+```powershell
+node --test --test-name-pattern='Pages 内容|Pages 旧|Pages 中文|Pages Worker|Pages 构建' tests/cloudflare-pages.test.mjs
+```
+
+测试覆盖「三轴与五轴加工对比」文章、中文分类、原始中文及大小写百分号编码、带/不带斜杠和 `index.html` 别名、查询参数、GET/HEAD、HTML/Markdown，并以隔离临时产物验证生成的 `_worker.js` 能读取中文静态文件。测试先在旧实现复现 404，再验证修复。
+
+上线须重新构建并发布完整 Pages 产物：配置现有 `PUBLIC_GRAPHQL_URL` 后执行 `npm run build:pages`，输出目录为 `dist-pages`；使用 Git 集成时让包含本修复的新提交触发完整部署。仅刷新浏览器、清缓存或上传 HTML 而不更新 `_worker.js` 均不足以修复。部署后检查中文列表链接及语言互切，再直接打开 `/zh-cn/post/三轴与五轴加工对比/`，确认普通 GET 和 HEAD 返回 200，并检查 HTML Canonical；未知路径仍应 404。中文分类仅验收后台实际已有的公开分类。
+
+2026-11-29 中文路径修复验证记录（晚于下文历史记录）：
+
+- 上述 Pages 专项回归 8 项通过；`node --test tests/blog.test.mjs tests/blog-i18n.test.mjs tests/deployment.test.mjs` 共 25 项通过；`git -c core.safecrlf=false diff --check` 通过。
+- 首次 Pages 构建因未设置 `PUBLIC_GRAPHQL_URL` 失败；仅在当前命令进程设置已确认的公开后台地址后，`npm run build:pages` 成功，生成 32 个页面及 `_worker.js`。读取真实 `dist-pages` 产物验证「三轴与五轴加工对比」的 HTML、Markdown GET/HEAD 均返回 200，Canonical 正确。中文分类路径使用隔离测试数据验证，真实分类仍使用后台现有 slug。
+- 完整 `node --test tests/cloudflare-pages.test.mjs` 为 8 项通过、1 项失败、1 项跳过：失败项依赖 VPS `dist/_agent-markdown/agent-markdown.conf`，该产物缺失；补跑 `npm run build` 因访问 WordPress 连接超时失败。失败后的 `dist` 不完整，不可部署；成功的 `dist-pages` 不受影响。
+- 未设置 `PAGES_BASE_URL`，Cloudflare 本地运行时 HTTP 测试跳过；上述真实产物验证由 Node 加载生成的 Worker 并读取本地静态文件完成，不等同于 Cloudflare 线上验收。项目无独立类型检查或 ESLint 脚本，未执行这两项。
+- 本轮未提交、推送、部署或修改 WordPress；需发布包含新 `_worker.js` 的完整 Pages 产物后再验收线上。下文第 5 节的早期构建限制保留作历史记录，本次 Pages 构建结果以此处为准。
+
 ### 技术型 slug 的前端修复
 
 - 仅对严格匹配 `translation-<英文原文ID>-zh-cn` 的中文文章，且 WPML 关联 ID 确认对应英文原文已在本次公开构建中存在时，使用英文原文 slug 作为中文公开 URL。手工命名不变，未确认关联时不猜测；新路径或旧地址发生冲突时停止构建。

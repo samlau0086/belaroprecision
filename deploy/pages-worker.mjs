@@ -11,12 +11,13 @@ export function prefersMarkdown(accept = '') {
 }
 
 export function createWorker(pages, site, redirects = []) {
-  const redirectRoutes = new Map(redirects.map(({ alias, target }) => [alias, target]));
+  const redirectRoutes = new Map(redirects.map(({ alias, target }) => [decodeURIComponent(alias), target]));
   const siteHost = new URL(site).hostname;
   const routes = new Map();
   for (const page of pages) {
     for (const alias of new Set([page.path, `${page.path}index.html`, page.path === '/' ? '/' : page.path.slice(0, -1)])) {
-      routes.set(alias, page);
+      // 与请求路径一致，只解码一次用于查找；静态文件及跳转仍使用原始编码路径。
+      routes.set(decodeURIComponent(alias), page);
     }
   }
 

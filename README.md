@@ -860,6 +860,8 @@ GitHub Runner 的临时测试容器固定使用 `127.0.0.1:18080`，与 VPS 的 
 
 ### Cloudflare Workers + Pages：保留 VPS 的低 CPU 并行部署方案
 
+2026 年 11 月 29 日中文 slug 修复：Pages Worker 的路由键与请求路径统一只解码一次，避免中文文章及分类已写入 Sitemap 却访问 404；静态资源读取和重定向目标仍保留编码 URL。不需要修改 WordPress slug 或译文。更新代码后须重新执行 `npm run build:pages` 并发布完整 `dist-pages/`（包含新 `_worker.js`），仅清缓存不会修复旧 Worker。验证命令与边界见 [Blog 中文路径验收说明](docs/BLOG-I18N.md#pages-中文-slug-404-修复)。
+
 仓库已增加独立 Pages 构建和轻量 Worker，**尚未创建线上 Pages 项目或切换 DNS**。保留 `.github/workflows/deploy.yml`、Docker 和 Nginx 的 VPS 发布流程，另用 Pages 的 Git 集成连接同一仓库，两条发布流程独立执行。双部署不等于自动故障切换。
 
 #### 部署职责与 CPU 控制
