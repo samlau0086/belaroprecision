@@ -217,6 +217,7 @@ Agent 先检查真实文件的版本、源和目标语言、任务标识、字�
 | 已有空白 CTE 中文任务，首次翻译 | `job-config` → `job-export` → Agent 翻译 → `job-validate` → 经授权 `job-save --write` |
 | 英文更新，明确要求丢弃旧中文 | `job-config` → `job-retranslate-diagnose` → `job-retranslate-export` → Agent 全新翻译 → `job-retranslate-validate` → 经授权 `job-retranslate-save --discard-existing --write` |
 | 尚无任务，需创建并指定 translator | 单独授权后走下方任务准备流程；仅要求翻译不代表授权创建或重分配 |
+| 需准备、领取未分配空任务或重新送翻 | 单独授权后用 `job-dispatch`；已完成重送另需 `--resend-completed`，具体限制见下节 |
 | 保存成功后 | 人工打开 CTE 审核，决定完成/发布；需要上线更新时再单独构建并部署前端 |
 
 每次导出使用新的唯一目录，保留原包；文章 56 已成功保存的 `translation-work/job-17-api-01/translated.json` **只作验收归档，不得再次提交**。已填写或已完成任务不得用普通空任务接口覆盖。错误、断线或版本冲突时先核对后台，不自动重试、清锁、取消任务或回滚。
@@ -285,6 +286,59 @@ CLI 网络错误诊断（2026 年 11 月 30 日）：在发送请求/等待响�
 | 500 / 网络中断 | 可能部分保存；先核实 CTE、任务和草稿，不自动重试 |
 
 CLI 不回显服务端完整错误响应，以免代理响应泄漏敏感信息。2026 年 11 月 30 日起，HTTP 失败默认附加脱敏诊断：仅显示本地白名单错误码及精确匹配的固定原因，并核对响应 `data.status` 与 HTTP 状态一致。不打印任意服务端消息、HTML、堆栈或附加字段；未知错误码、原因和不兼容结构只提示详情已隐藏。无需新增参数、环境变量或重新部署服务器插件。诊断不重试请求，不放宽权限、版本、编辑器、任务状态或写入保护。由管理员安全检查后台日志或接口错误，提供脱敏后的原因。写入锁只协调本接口，版本校验不锁定 WPML UI，不提供跨插件事务回滚；即使返回失败也可能已经部分保存。进程异常留下锁时，由管理员确认无进行中操作后处理对应文章锁，不批量删除锁或反复发送旧包。失败后不自动改用旧文章 JSON 保存。
+
+### 独立任务准备与分配能力（实验性）
+
+2026 年 11 月 30 日新增 `wordpress/mu-plugins/belaro-agent-cte-dispatch.php`，命令 `job-dispatch`，接口 `GET/POST /wp-json/belaro/v1/translations/cte/dispatch/<英文文章ID>`。这是独立操作，不隐含在翻译导出或保存中；用户需明确授权“准备任务并分配给 translator”。仅适配 WPML **5.4.1**，依据本站提供的原版源码使用原生任务工厂及 `wpml_tm_assign_translation_job`，不直写 WPML 表。
+
+| 预检 `action` | 行为和限制 |
+| --- | --- |
+| `create` | 没有任务时委托旧 `job-prepare`，沿用其全部权限、开关、CTE 策略及空关联保护；取消历史不能通过此入口重建 |
+| `assign` | 仅将未分配、等待状态、所有字段译文及进度为空、原文包最新的本地 CTE 任务分配给 `translator`；不抢占他人任务 |
+| `reuse` | 已属于 `translator`、未完成且原文最新，返回 `existing`；即使 `--write` 也不 POST。可有旧译文，但不代表允许覆盖 |
+| `resend` | 仅限属于 `translator` 的已完成任务、目标存在、WPML 标记需要更新且英文包确有变化；额外确认后创建新任务并保留原任务 |
+
+#### 部署与授权
+
+上传新增 `belaro-agent-cte-dispatch.php` 和更新后的 `belaro-agent-cte.php` 至服务器 `wp-content/mu-plugins/`。同时必须已部署现有 `belaro-agent-translation.php`、`belaro-agent-cte-prepare.php`、`belaro-agent-cte-retranslate.php`，本地更新 `scripts/blog-translation.mjs`。无新增依赖、Node 环境变量或模型服务。
+
+由管理员先在测试站显式配置，Agent 不自动修改开关或授权：
+
+```php
+define('BELARO_CTE_JOBS_ENABLED', true);
+define('BELARO_CTE_DISPATCH_ENABLED', true);
+```
+
+```bash
+wp user add-cap translator belaro_dispatch_blog_translation
+```
+
+调用账号仍须原翻译权限、HTTPS 和原文/目标编辑权限；固定用户名 `translator` 动态读取 ID，须有真实英文到简体中文语言对及双方编辑权限，不使用管理员豁免。创建分支额外需要旧 `BELARO_CTE_PREPARE_ENABLED` 与 `belaro_prepare_blog_translation`；领取/重送不借用创建权限。准备权限不能代替独立重译权限。撤销时移除新增权限或关闭 `BELARO_CTE_DISPATCH_ENABLED`，不删除已有任务。
+
+`job-config` 新增 `preparation`，应确认 adapter 为 `experimental-cte-dispatch-v1`，`enabled`、`permission`、`assignment_api`、`prepare_api`、`package_api` 均为 `true`，顶层 WPML 为 `5.4.1` 且原 CTE 能力齐全；`null` 表示未加载新插件。检查通过不代表完成真实联调。
+
+```powershell
+node --env-file=.env.translation scripts/blog-translation.mjs job-config
+# 只读预检，核对 action、job_id、target_id、translator_id
+node --env-file=.env.translation scripts/blog-translation.mjs job-dispatch 123
+# 经授权创建或领取；已有合规任务只读复用
+node --env-file=.env.translation scripts/blog-translation.mjs job-dispatch 123 --write
+# 仅 action=resend 且用户明确授权重送已完成任务时
+node --env-file=.env.translation scripts/blog-translation.mjs job-dispatch 123 --resend-completed --write
+```
+
+CLI 写入前再次 GET，绑定操作、任务 ID、固定用户名与版本，随后最多 POST 一次。`created` / `assigned` / `resent` 只表示准备完成，不翻译、不完成任务、不发布。之后用 `translator` 凭证导出全新包；普通空任务接口仍不接受已发布目标或旧译文，明确丢弃旧中文须另走独立重译。
+
+#### 安全边界与验收要求
+
+- 不取消任务、不抢占其他译员任务、不刷新过期活动任务、不迁移 ATE。活动任务原文过期仍需后台更新。
+- 重送仅支持没有更早 `prev_version` 历史、无残留的英中双语关联；文章策略须为 CTE、旧编辑器策略为 `wpml`、ATE 账号不可用。原生重送可能清理更早完成任务字段，**多历史场景主动拒绝**；不能宣称文章 56 等复杂历史都能自动重送，不删除历史来通过检查。
+- 原生重送可能继承旧译文及字段完成进度，准备能力不清空。用户另行明确要求丢弃旧中文，才能导出、翻译并校验后调用 `job-retranslate-save --discard-existing --write`。
+- 领取/重送在共享文章锁内重检版本，先写不可覆盖、不自动加载的 WordPress option 备份 `belaro_cte_dispatch_<文章ID>_<版本>` 并回读，才调用 WPML。备份含原任务、原文/中文 post/meta 和操作上下文，不公开内容、不自动删除；创建分支沿用旧保护，不生成此备份。回读核对原文及中文内容/状态不变、归属正确、历史字段未变。
+- 分配可触发 WPML 正常通知邮件。Agent 锁不能阻止后台 UI 并发，请勿同时编辑。失败可能部分完成，立即停止，不自动重试或回滚；保留备份供管理员核查。
+- 本轮仅本地替身验证，未部署、未调用生产接口、未修改服务器权限或开关。首次须测试站验证：空任务领取及通知、首次创建、重送继承内容、历史保留、CTE 编辑及后续未完成保存、已发布中文不变、权限/过期/他人归属/复杂历史拒绝。此前 Job 17/19 重译验收不等于此新能力验收。
+
+本地验证：设置可用 `PHP_BINARY` 后执行 `node --test tests/blog-translation.test.mjs tests/blog-cte.test.mjs tests/blog-cte-prepare.test.mjs tests/blog-cte-retranslate.test.mjs tests/blog-cte-dispatch.test.mjs`。新增测试覆盖四种操作、请求与输出白名单、重送确认、版本/备份/锁、权限/语言对、历史/内容/发布目标保护、失败不重试、默认关闭及错误版本。
 
 ### 独立任务准备接口：创建并指定 translator（实验性）
 

@@ -678,6 +678,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 CLI 网络错误诊断（2026 年 11 月 30 日）：请求失败时区分连接/响应超时、DNS、连接拒绝或中断及常见 TLS 证书错误；仅输出本地固定分类和白名单错误代码，不回显原始异常、URL、凭证或响应内容。响应体传输失败与无效 JSON 分开报告。保持单次请求、30 秒请求时限及失败后停止，不自动重试或判断写入未发生。仅更新本地 CLI，无需更新服务器插件或配置；排查步骤见[翻译指南的错误与并发处理](docs/BLOG-TRANSLATION.md#错误与并发处理)。
 
+独立任务准备与分配能力（2026 年 11 月 30 日）：新增 `wordpress/mu-plugins/belaro-agent-cte-dispatch.php`、更新 `belaro-agent-cte.php` 与 CLI，提供 `job-dispatch <英文文章ID> [--resend-completed] [--write]`。默认只读预检；经单独授权可创建任务、将未分配空白 CTE 任务领取给固定用户名 `translator`，或复用已有任务。已完成任务重送须额外确认，仅支持英文确有更新、无更早历史的受限场景；多历史或过期活动任务仍需人工处理。独立默认关闭常量 `BELARO_CTE_DISPATCH_ENABLED`、权限 `belaro_dispatch_blog_translation`，仅适配 WPML 5.4.1；创建仍依赖旧准备开关/权限。领取与重送先备份、单次调用原生 API、回读核对；不抢占他人任务、不清空旧译文、不完成或发布。部署依赖、授权和验收步骤见[独立任务准备与分配能力](docs/BLOG-TRANSLATION.md#独立任务准备与分配能力实验性)。本轮 36 项本地翻译回归通过、无跳过，包含新增 PHP 10 组替身及默认关闭/错误版本；尚未部署或真实联调，不扩大此前重译验收范围。无新增依赖、模型 API 或 Node 环境变量。
+
 2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。使用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 左右对照修改。旧 JSON `export` / `save` 不支持 XLIFF，也不会同步编辑器任务；已生成文章 51 对应任务 5 的单独中文 XLIFF，其余商城任务未处理。用户已确认导入及 CTE 回填可用，这不代替逐字段发布审核；本轮前端开发未再次操作后台。迁移后的同一篇文章不再与 JSON `save` 交替写入，不自动切换全站设置或取消任务。
 
 新增 [Agent 一键翻译工作流](docs/BLOG-TRANSLATION.md#9-agent-一键翻译已有-cte-任务实验性适配器)：以后可对 Agent 说“翻译文章 ID 123 并回填待审核译文”，由当前 Agent 自动读取已有中文 CTE 任务、翻译、校验和保存未完成任务，无需手动导出或导入 ZIP。新增 `job-config`、`job-export`、`job-validate`、`job-save --write` 命令；CLI 本身不调用模型，无新增依赖或模型密钥。分类仍使用原分类流程。

@@ -19,6 +19,7 @@ function configuration()
         'editor_api' => function_exists('wpml_tm_load_old_jobs_editor'),
         'status_constants' => defined('ICL_TM_WAITING_FOR_TRANSLATOR') && defined('ICL_TM_IN_PROGRESS'),
         'retranslation' => function_exists('Belaro\\CTERetranslate\\configuration') ? \Belaro\CTERetranslate\configuration() : null,
+        'preparation' => function_exists('Belaro\\CTEDispatch\\configuration') ? \Belaro\CTEDispatch\configuration() : null,
     ];
 }
 

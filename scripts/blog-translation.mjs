@@ -32,7 +32,18 @@ const safeErrorReasons = new Map([
     '重新翻译权限或依赖不满足。',
     '此文章已有 Agent 写入锁；请先核实后台，不自动重试。',
     '原文、任务、草稿或配置已变化，请重新读取；不要重试旧写入。',
+    '任务分配开关、版本或依赖不满足。',
+    '任务属于其他译员或归属冲突，禁止抢占。',
+    '未分配任务已有内容或进度，禁止领取。',
+    '活动任务原文已过期或状态不兼容；请后台核查，不自动替换。',
+    '存在更早任务历史，原生送翻可能清理字段；请人工处理。',
+    '仅允许已完成且英文确有更新的 translator 任务重新送翻。',
+    '当前策略不能安全创建本地 CTE 任务。',
+    '准备操作备份失败或版本已执行；未调用 WPML。',
+    '操作回读异常；可能部分完成，不自动重试或回滚。',
   ]],
+  ['belaro_dispatch_forbidden', ['需要独立任务准备与分配权限。']],
+  ['belaro_dispatch_dependency', ['缺少 Belaro 翻译插件。']],
   ['belaro_retranslate_forbidden', ['需要独立重新翻译权限。']],
   ['belaro_translation_forbidden', ['需要专用翻译权限。']],
   ['belaro_translation_https', ['翻译接口仅允许 HTTPS。']],
@@ -168,10 +179,24 @@ function fieldDiagnostics(data, sourceId) {
   return result;
 }
 
+// 准备能力只回显固定字段，避免异常响应夹带内容、凭证或服务器详情。
+function dispatchResult(data, sourceId, written = false) {
+  const states = written ? { create: 'created', assign: 'assigned', resend: 'resent' } : { create: 'ready', assign: 'ready', resend: 'ready', reuse: 'existing' };
+  if (!data || Array.isArray(data) || data.source_id !== sourceId || states[data.action] !== data.status || data.translator !== 'translator' || !Number.isSafeInteger(data.translator_id) || data.translator_id < 1 || !Number.isSafeInteger(data.job_id) || data.job_id < (data.action === 'create' && !written ? 0 : 1) || (data.action === 'create' && !written && data.job_id !== 0) || !Number.isSafeInteger(data.target_id) || data.target_id < 0 || (data.action === 'resend' && data.target_id < 1) || !/^[a-f0-9]{64}$/.test(data.version) || !['en', 'en-us'].includes(data.languages?.source) || data.languages?.target !== 'zh-cn') throw new Error('任务准备与分配响应不兼容；停止操作，写入可能已完成，请人工核查。');
+  const result = Object.fromEntries(['status', 'action', 'source_id', 'job_id', 'target_id', 'translator', 'translator_id', 'version'].map(key => [key, data[key]]));
+  result.languages = { source: data.languages.source, target: 'zh-cn' };
+  if (written && data.action !== 'create') {
+    if (!Number.isSafeInteger(data.previous_job_id) || data.previous_job_id < 1 || typeof data.backup_key !== 'string' || !new RegExp(`^belaro_cte_dispatch_${sourceId}_[a-f0-9]{64}$`).test(data.backup_key)) throw new Error('准备操作回读不兼容；停止并核查，不重试写入。');
+    result.previous_job_id = data.previous_job_id;
+    result.backup_key = data.backup_key;
+  }
+  return result;
+}
+
 export async function main(args = process.argv.slice(2), env = process.env) {
   const [command, ...rest] = args;
   if (command === 'help' || !command) {
-    return '用法：config | job-config | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-diagnose <英文文章ID> | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+    return '用法：config | job-config | job-dispatch <英文文章ID> [--resend-completed] [--write] | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-diagnose <英文文章ID> | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
   }
   if (command === 'job-retranslate-validate' || command === 'job-retranslate-save') {
     const saving = command === 'job-retranslate-save';
@@ -198,6 +223,19 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     return JSON.stringify(result, null, 2);
   }
   const config = configuration(env);
+  if (command === 'job-dispatch') {
+    const flags = rest.slice(1);
+    if (!/^[1-9]\d*$/.test(rest[0] || '') || !Number.isSafeInteger(Number(rest[0])) || new Set(flags).size !== flags.length || flags.some(flag => !['--write', '--resend-completed'].includes(flag))) throw new Error('用法：job-dispatch <英文文章ID> [--resend-completed] [--write]；默认只读。');
+    const sourceId = Number(rest[0]);
+    const path = `cte/dispatch/${sourceId}`;
+    const preview = dispatchResult(await request(config, path), sourceId);
+    if (!flags.includes('--write')) return JSON.stringify(preview, null, 2);
+    if (preview.action === 'reuse') return JSON.stringify(preview, null, 2);
+    if (flags.includes('--resend-completed') !== (preview.action === 'resend')) throw new Error('重送已完成任务必须精确使用 --resend-completed --write；其他操作不接受该确认，尚未写入。');
+    const result = dispatchResult(await request(config, path, { version: preview.version, translator: 'translator', action: preview.action, job_id: preview.job_id, resend_completed: preview.action === 'resend' }), sourceId, true);
+    if (result.action !== preview.action || result.translator_id !== preview.translator_id || result.target_id !== preview.target_id || (preview.action === 'assign' && result.job_id !== preview.job_id) || (preview.action === 'resend' && result.job_id === preview.job_id) || (preview.action !== 'create' && result.previous_job_id !== preview.job_id)) throw new Error('准备操作结果与预检不符；可能部分完成，请人工核查，不自动重试。');
+    return JSON.stringify(result, null, 2);
+  }
   if (command === 'job-retranslate-diagnose') {
     if (rest.length !== 1 || !/^[1-9]\d*$/.test(rest[0]) || !Number.isSafeInteger(Number(rest[0]))) throw new Error('用法：job-retranslate-diagnose <英文文章ID>；仅支持只读诊断，不接受写入参数。');
     const data = await request(config, `cte/retranslate/diagnostics/posts/${rest[0]}`);
