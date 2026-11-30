@@ -84,6 +84,60 @@ test('未知、拼接、HTML、任意附加字段及不兼容错误结构全部�
   }
 });
 
+test('网络诊断区分超时、DNS、连接和 TLS，GET/POST 均只请求一次且不泄密', async () => {
+  const codes = ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+    'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET',
+    'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+    'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN'];
+  const secret = env.WP_TRANSLATION_APP_PASSWORD;
+  for (const code of codes) {
+    for (const body of [undefined, { translations: { title: secret } }]) {
+      let calls = 0;
+      await assert.rejects(request(configuration(env), 'config', body, async () => {
+        calls++;
+        throw new TypeError(secret, { cause: Object.assign(new Error(secret), { code, url: secret }) });
+      }), error => error.name === 'Error' && error.message.includes(code)
+        && error.message.includes('未自动重试') && error.message.includes('无法据此确认')
+        && !error.message.includes(secret) && !error.message.includes('cms.example.com')
+        && error.cause === undefined);
+      assert.equal(calls, 1);
+    }
+  }
+});
+
+test('超时、中止和未知异常仅输出固定分类，响应体连接错误不会误报为非 JSON', async () => {
+  const secret = env.WP_TRANSLATION_APP_PASSWORD;
+  for (const [error, expected] of [
+    [new DOMException(secret, 'TimeoutError'), 'TimeoutError'],
+    [new DOMException(secret, 'AbortError'), 'AbortError'],
+    [Object.assign(new Error(secret), { code: 'ECONNRESET' }), 'ECONNRESET'],
+    [new TypeError(secret, { cause: { code: secret, message: secret } }), '详情已隐藏'],
+    [{ name: secret, code: secret, message: secret }, '详情已隐藏'],
+    [null, '详情已隐藏'],
+  ]) {
+    for (const stage of ['fetch', 'body']) {
+      let calls = 0;
+      await assert.rejects(request(configuration(env), 'config', { translations: {} }, async () => {
+        calls++;
+        if (stage === 'fetch') throw error;
+        return { ok: true, status: 200, json: async () => { throw error; } };
+      }), failure => failure.message.includes(expected) && !failure.message.includes(secret)
+        && failure.message.includes(stage === 'body' ? '读取响应体' : '发送请求或等待响应头'));
+      assert.equal(calls, 1);
+    }
+  }
+});
+
+test('CLI 网络失败退出码为 1，保留安全分类而不是泛化 TypeError', () => {
+  const stub = `globalThis.fetch = async () => { throw new TypeError('private-network-detail', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }); };`;
+  const result = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(stub)}`,
+    'scripts/blog-translation.mjs', 'job-config'], { encoding: 'utf8', env: { ...process.env, ...env } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /连接超时（UND_ERR_CONNECT_TIMEOUT）/);
+  assert.doesNotMatch(result.stderr, /private-network-detail|test-only-password|配置、JSON 或网络请求无效/);
+  assert.equal(result.stdout, '');
+});
+
 test('翻译包通过后只提交版本和译文，不提交字段定义或来源 ID', () => {
   assert.deepEqual(Object.keys(validatePackage(bundle())), ['source_version', 'target_version', 'translations']);
 });

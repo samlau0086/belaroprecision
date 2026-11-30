@@ -60,15 +60,57 @@ export function configuration(env = process.env) {
   return { base: `${url.href.replace(/\/$/, '')}/wp-json/belaro/v1/translations/`, authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}` };
 }
 
+const safeNetworkReasons = new Map([
+  ['UND_ERR_CONNECT_TIMEOUT', '连接超时'],
+  ['UND_ERR_HEADERS_TIMEOUT', '等待响应头超时'],
+  ['UND_ERR_BODY_TIMEOUT', '读取响应体超时'],
+  ['ETIMEDOUT', '网络超时'],
+  ['ENOTFOUND', 'DNS 解析失败'],
+  ['EAI_AGAIN', 'DNS 暂时不可用'],
+  ['ECONNREFUSED', '连接被拒绝'],
+  ['ECONNRESET', '连接被重置'],
+  ['EPIPE', '连接写入中断'],
+  ['UND_ERR_SOCKET', '连接中断'],
+  ['CERT_HAS_EXPIRED', 'TLS 证书已过期'],
+  ['ERR_TLS_CERT_ALTNAME_INVALID', 'TLS 证书主机名不匹配'],
+  ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'TLS 证书链验证失败'],
+  ['UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'TLS 证书颁发机构验证失败'],
+  ['DEPTH_ZERO_SELF_SIGNED_CERT', 'TLS 自签名证书不受信任'],
+  ['SELF_SIGNED_CERT_IN_CHAIN', 'TLS 证书链包含不受信任的自签名证书'],
+]);
+
+function networkFailure(error, stage) {
+  // 仅输出固定分类和精确白名单代码，不携带原始异常、cause、URL 或凭证。
+  const code = [error?.cause?.code, error?.code].find(value => safeNetworkReasons.has(value));
+  const reason = code ? `${safeNetworkReasons.get(code)}（${code}）`
+    : error?.name === 'TimeoutError' ? '请求超时（TimeoutError）'
+      : error?.name === 'AbortError' ? '请求已中止（AbortError）'
+        : '未知网络或传输错误，详情已隐藏';
+  return new Error(`翻译接口网络请求失败（${stage}）：${reason}。无法据此确认服务端是否已写入；请先核对 CTE、任务及后台日志，未自动重试。`);
+}
+
 export async function request(config, path, body, fetchImpl = fetch) {
-  const result = await fetchImpl(new URL(path, config.base), {
+  const url = new URL(path, config.base);
+  const options = {
     method: body === undefined ? 'GET' : 'POST',
     redirect: 'error',
     headers: { Authorization: config.authorization, Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(30000),
-  });
-  const data = await result.json().catch(() => null);
+  };
+  let result;
+  try {
+    result = await fetchImpl(url, options);
+  } catch (error) {
+    throw networkFailure(error, '发送请求或等待响应头');
+  }
+  let data;
+  try {
+    data = await result.json();
+  } catch (error) {
+    if (error?.name !== 'SyntaxError') throw networkFailure(error, '读取响应体');
+    data = null;
+  }
   // 白名单诊断不改变请求次数、写入确认或错误后的停止行为。
   if (!result.ok || !data || typeof data !== 'object') {
     const diagnostic = result.ok ? '安全诊断：响应不是有效 JSON 对象。' : safeErrorDiagnostic(data, result.status);

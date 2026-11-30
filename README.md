@@ -674,6 +674,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 ### Blog 后台 Agent 翻译（2026 年 11 月 28 日）
 
+CLI 网络错误诊断（2026 年 11 月 30 日）：请求失败时区分连接/响应超时、DNS、连接拒绝或中断及常见 TLS 证书错误；仅输出本地固定分类和白名单错误代码，不回显原始异常、URL、凭证或响应内容。响应体传输失败与无效 JSON 分开报告。保持单次请求、30 秒请求时限及失败后停止，不自动重试或判断写入未发生。仅更新本地 CLI，无需更新服务器插件或配置；排查步骤见[翻译指南的错误与并发处理](docs/BLOG-TRANSLATION.md#错误与并发处理)。
+
 2026 年 11 月 29 日补充：[经典编辑器 XLIFF 试点流程](docs/BLOG-TRANSLATION.md#8-经典翻译编辑器试点xliff--agent)。使用 WPML 原生任务导出 XLIFF、Agent 翻译、导入后在 Classic Translation Editor 左右对照修改。旧 JSON `export` / `save` 不支持 XLIFF，也不会同步编辑器任务；已生成文章 51 对应任务 5 的单独中文 XLIFF，其余商城任务未处理。用户已确认导入及 CTE 回填可用，这不代替逐字段发布审核；本轮前端开发未再次操作后台。迁移后的同一篇文章不再与 JSON `save` 交替写入，不自动切换全站设置或取消任务。
 
 新增 [Agent 一键翻译工作流](docs/BLOG-TRANSLATION.md#9-agent-一键翻译已有-cte-任务实验性适配器)：以后可对 Agent 说“翻译文章 ID 123 并回填待审核译文”，由当前 Agent 自动读取已有中文 CTE 任务、翻译、校验和保存未完成任务，无需手动导出或导入 ZIP。新增 `job-config`、`job-export`、`job-validate`、`job-save --write` 命令；CLI 本身不调用模型，无新增依赖或模型密钥。分类仍使用原分类流程。
