@@ -23,10 +23,13 @@ function get_post_meta($id) { return $GLOBALS['s']['meta'][$id] ?? []; }
 function wp_json_encode($value) { return json_encode($value, JSON_UNESCAPED_UNICODE); }
 function wp_salt($value) { return 'test-only-salt'; }
 function add_option($key, $value, ...$args) {
+    if (str_starts_with($key, 'belaro_cte_backup_') && !empty($GLOBALS['s']['backup_fail'])) return false;
     if (isset($GLOBALS['s']['locks'][$key])) return false;
     $GLOBALS['s']['locks'][$key] = $value;
+    if (str_starts_with($key, 'belaro_cte_backup_') && !empty($GLOBALS['s']['backup_race'])) $GLOBALS['s']['job']->elements[0]->field_finished++;
     return true;
 }
+function get_option($key) { return !empty($GLOBALS['s']['backup_read_fail']) ? false : ($GLOBALS['s']['locks'][$key] ?? false); }
 function delete_option($key) { unset($GLOBALS['s']['locks'][$key]); }
 class SitePressStub {
     public function get_active_languages() { return ['en-us' => [], 'zh-cn' => []]; }
@@ -43,10 +46,12 @@ function apply_filters($hook, $value, ...$args) {
         return $s['job_id'];
     }
     if ($hook === 'wpml_get_translation_job') {
-        expect($value === 8 && $args === [false, 0], '任务 hook 参数顺序错误');
-        return unserialize(serialize($s['job']));
+        expect($value === 8 && ($args === [false, 0] || (defined('BELARO_CTE_TEST_LIBRARY') && $args === [true, 0])), '任务 hook 参数顺序错误');
+        $job = unserialize(serialize($s['job']));
+        if ($args[0]) $job->elements = array_merge($job->elements, $s['extra_elements'] ?? []);
+        return $job;
     }
-    if ($hook === 'wpml_object_id') return 107;
+    if ($hook === 'wpml_object_id') return $s['target_id'] ?? 107;
     return $value;
 }
 function do_action($hook, $payload) {
@@ -58,8 +63,12 @@ function do_action($hook, $payload) {
         $field = $payload['fields'][$element->field_type];
         expect($field['finished'] === 0 && $field['tid'] === $element->tid && $field['format'] === 'base64');
         $element->field_data_translated = base64_encode($field['data']);
+        $element->field_finished = 0;
     }
     $GLOBALS['s']['job']->status = ICL_TM_IN_PROGRESS;
+    if (!empty($GLOBALS['s']['target_side_effect'])) $GLOBALS['s']['posts'][107]->post_title = '意外改变';
+    if (!empty($GLOBALS['s']['unfinished_fail'])) $GLOBALS['s']['job']->elements[0]->field_finished = 1;
+    if (!empty($GLOBALS['s']['metadata_side_effect'])) $GLOBALS['s']['extra_elements'][0]->field_finished = 1;
 }
 require __DIR__ . '/../wordpress/mu-plugins/belaro-agent-translation.php';
 require __DIR__ . '/../wordpress/mu-plugins/belaro-agent-cte.php';
@@ -168,5 +177,6 @@ $tests['字段数字路径注入与缺失拒绝'] = function () {
 };
 $tests['无效回读报错且不声称成功'] = function () { $data = input(); $GLOBALS['s']['drop_write'] = true; rejects(function () use ($data) { Belaro\CTE\save(51, $data); }, 500); };
 $tests['权限校验'] = function () { $GLOBALS['s']['denied'][] = 'edit_post'; rejects(function () { Belaro\CTE\package(51); }, 403); expect($GLOBALS['s']['writes'] === 0); };
+if (defined('BELARO_CTE_TEST_LIBRARY')) return;
 foreach ($tests as $name => $callback) { reset_state(); $callback(); expect($GLOBALS['s']['writes'] <= 1); echo "通过：$name\n"; }
 echo count($tests) . " 项全部通过（函数替身，仍需真实 WPML 联调）。\n";

@@ -18,6 +18,7 @@ function configuration()
         'job_save' => (bool) has_action('wpml_save_translation_data'),
         'editor_api' => function_exists('wpml_tm_load_old_jobs_editor'),
         'status_constants' => defined('ICL_TM_WAITING_FOR_TRANSLATOR') && defined('ICL_TM_IN_PROGRESS'),
+        'retranslation' => function_exists('Belaro\\CTERetranslate\\configuration') ? \Belaro\CTERetranslate\configuration() : null,
     ];
 }
 
@@ -32,7 +33,7 @@ function require_ready()
 }
 
 /** 不猜测任务、不创建任务、不切换编辑器，只接受已分配给当前翻译员的本地 CTE 任务。 */
-function snapshot($post_id, $allow_filled = false, $expected_translator = null)
+function snapshot($post_id, $allow_filled = false, $expected_translator = null, $allow_published = false)
 {
     require_ready();
     $config = \Belaro\Translation\languages();
@@ -57,7 +58,8 @@ function snapshot($post_id, $allow_filled = false, $expected_translator = null)
     \Belaro\Translation\check(is_object($editors) && is_callable([$editors, 'get']) && $editors->get($job_id) === 'wpml', '只允许明确使用经典编辑器的任务；不自动迁移 ATE。', 409);
     $target_id = (int) apply_filters('wpml_object_id', $post_id, 'post', false, $config['target']);
     $target = $target_id ? get_post($target_id) : null;
-    \Belaro\Translation\check(!$target_id || ($target && $target_id !== $post_id && $target->post_type === 'post' && $target->post_status === 'draft' && current_user_can('edit_post', $target_id)), '已有译文不是可编辑草稿，禁止自动写入。', 409);
+    $target_statuses = $allow_published ? ['draft', 'publish'] : ['draft'];
+    \Belaro\Translation\check(!$target_id || ($target && $target_id !== $post_id && $target->post_type === 'post' && in_array($target->post_status, $target_statuses, true) && current_user_can('edit_post', $target_id)), '已有译文状态或权限不允许此操作。', 409);
     if ($target) {
         $target_language = \Belaro\Translation\details($target_id, 'post_post');
         \Belaro\Translation\check($target_language && $target_language->language_code === $config['target'] && (int) $target_language->trid === (int) $language->trid, '中文草稿语言关联不一致。', 409);

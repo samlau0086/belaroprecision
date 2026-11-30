@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { validateJob } from './cte-translation.mjs';
+import { validateJob, validateRetranslation } from './cte-translation.mjs';
 
 export function configuration(env = process.env) {
   const { WP_TRANSLATION_URL: address, WP_TRANSLATION_USER: user, WP_TRANSLATION_APP_PASSWORD: password } = env;
@@ -59,7 +59,15 @@ export function validatePackage(bundle) {
 export async function main(args = process.argv.slice(2), env = process.env) {
   const [command, ...rest] = args;
   if (command === 'help' || !command) {
-    return '用法：config | job-config | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+    return '用法：config | job-config | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+  }
+  if (command === 'job-retranslate-validate' || command === 'job-retranslate-save') {
+    const saving = command === 'job-retranslate-save';
+    if (!rest[0] || rest.length !== (saving ? 3 : 1) || (saving && (rest[1] !== '--discard-existing' || rest[2] !== '--write'))) throw new Error('重新翻译保存必须显式传入 job-retranslate-save <重译JSON路径> --discard-existing --write。');
+    const bundle = JSON.parse(await readFile(resolve(rest[0]), 'utf8'));
+    const body = validateRetranslation(bundle);
+    if (!saving) return '重新翻译包本地校验通过；备份须保持原样，尚未写入 WPML。';
+    return JSON.stringify(await request(configuration(env), `cte/retranslate/posts/${bundle.source_id}`, { ...body, discard_existing: true }), null, 2);
   }
   if (command === 'job-validate' || command === 'job-save') {
     if (!rest[0] || rest.length !== (command === 'job-save' ? 2 : 1) || (command === 'job-save' && rest[1] !== '--write')) throw new Error('CTE 保存必须显式传入 job-save <任务JSON路径> --write。');
@@ -92,13 +100,15 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     return JSON.stringify(await request(config, path, { version: preview.version, translator: 'translator', ...(cancelled ? { cancelled_job_id: preview.cancelled_job_id } : {}) }), null, 2);
   }
   if (command === 'job-config' && !rest.length) return JSON.stringify(await request(config, 'cte/config'), null, 2);
-  if (command === 'job-export' && rest.length === 2 && /^[1-9]\d*$/.test(rest[0]) && Number.isSafeInteger(Number(rest[0]))) {
-    const bundle = await request(config, `cte/posts/${rest[0]}`);
-    validateJob(bundle, { translated: false });
+  if (['job-export', 'job-retranslate-export'].includes(command) && rest.length === 2 && /^[1-9]\d*$/.test(rest[0]) && Number.isSafeInteger(Number(rest[0]))) {
+    const replacing = command === 'job-retranslate-export';
+    const bundle = await request(config, `cte/${replacing ? 'retranslate/' : ''}posts/${rest[0]}`);
+    (replacing ? validateRetranslation : validateJob)(bundle, { translated: false });
     if (bundle.source_id !== Number(rest[0])) throw new Error('返回的任务不属于请求文章。');
     const destination = resolve(rest[1]);
     await mkdir(dirname(destination), { recursive: true });
     await writeFile(destination, `${JSON.stringify(bundle, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+    if (replacing) return `重新翻译包及旧内容备份已读取：${destination}。保留原包，只填写新副本的 translations / approved_unchanged，再执行 job-retranslate-validate / job-retranslate-save --discard-existing --write；不会自动完成任务或发布。`;
     return `CTE 任务已读取：${destination}。Agent 仅填写 translations 和 approved_unchanged，再执行 job-validate / job-save；无需手动导出 XLIFF。`;
   }
   if (command === 'config' && !rest.length) return JSON.stringify(await request(config, 'config'), null, 2);

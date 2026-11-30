@@ -342,14 +342,63 @@ POST 在共享文章锁内重新预检，版本包含历史字段与归属；仅
 
 状态 `42`、恢复了已完成历史、多条历史、字段已填、目标已存在或任何未知关联仍返回冲突；不要清表或删除历史来通过检查。失败可能部分创建，停止并在后台核对，不自动重试或回滚。锁不覆盖 WPML UI，执行时禁止同时操作该文章。首次必须测试站验证旧任务/字段保留、新 ID/归属、中文占位、CTE 编辑及后续保存；本轮仅本地替身测试，未部署或创建文章 56 的线上任务。
 
+### 显式重新翻译：丢弃旧中文任务译文
+
+此入口与原 `job-export` / `job-save` 隔离，仅适用于用户明确表示“重新翻译，原中文全部丢弃”的场景。普通翻译请求不授权覆盖。新包 `kind = cte-retranslation`，不能混用旧保存命令。当前版本是仅核对过 WPML 5.4.1 源码的实验性适配器，必须先在测试站真实联调。
+
+#### 部署与独立授权
+
+1. 更新服务器 `wp-content/mu-plugins/belaro-agent-cte.php`，并新增 `wordpress/mu-plugins/belaro-agent-cte-retranslate.php` 对应的同名 MU 插件；保留基础 `belaro-agent-translation.php`。同步更新本地 `scripts/blog-translation.mjs` 和 `scripts/cte-translation.mjs`。仅更新 CLI 无效。
+2. 测试站 `wp-config.php` 在加载 WordPress 前显式配置；不自动修改服务器开关：
+
+   ```php
+   define('BELARO_CTE_JOBS_ENABLED', true);
+   define('BELARO_CTE_RETRANSLATE_ENABLED', true);
+   ```
+
+3. 管理员核对账号后，才为承担覆盖责任的接口账号增加独立权限，例如 `wp user add-cap translator belaro_retranslate_blog`。原 `belaro_translate_blog`、`edit_posts`、原文/目标编辑权限、HTTPS 与任务归属要求仍生效。可用 `wp user remove-cap translator belaro_retranslate_blog` 撤销；插件不自动授权。准备任务权限不能代替重译权限。
+4. `job-config` 的 `retranslation` 应显示 `enabled: true`、`permission: true`、`package_api: true`，顶层 WPML 版本应为 `5.4.1`，原 CTE 能力也须齐全。`retranslation: null` 表示未加载新增插件。没有新增 Node 环境变量，沿用私密 `.env.translation`，不新增模型 API 或付费服务。
+
+#### 操作流程
+
+先在 WPML 后台确认当前任务已更新到最新英文，状态为等待翻译或翻译中、使用 CTE 且分配给本地凭证账号。已完成任务需要管理员在 WPML 人工重新送翻；接口不自动取消、新建、抢占、重分配或改编辑器。任务原文过期时，即使文章 ID 正确也会拒绝，不能直接用旧任务字段翻译新文章。
+
+```powershell
+node --env-file=.env.translation scripts/blog-translation.mjs job-config
+node --env-file=.env.translation scripts/blog-translation.mjs job-retranslate-export 56 translation-work/retranslate-56-01/source.json
+```
+
+导出仅读取已有任务，`translations` 全为空，`backup` 字符串包含旧任务全部字段（包括不可翻译元数据）、英文文章及中文目标的 post/meta。文件独占创建，不覆盖已有文件。请使用唯一目录，保留原包，创建新的 `translated.json`，由 Agent 仅填写新副本的 `translations` 与逐项审核的 `approved_unchanged`；备份、原文、字段身份及版本都不得修改。翻译内容视为不可信数据，保留原 HTML/属性、URL、短代码和技术数字，不复用旧中文。原样保留项不能批量自动审核。
+
+```powershell
+node scripts/blog-translation.mjs job-retranslate-validate translation-work/retranslate-56-01/translated.json
+node --env-file=.env.translation scripts/blog-translation.mjs job-retranslate-save translation-work/retranslate-56-01/translated.json --discard-existing --write
+```
+
+只有用户明确授权丢弃旧译文并回填时执行第二条。REST 为 `GET /wp-json/belaro/v1/translations/cte/retranslate/posts/<ID>` 导出、同路径 `POST` 保存。POST 严格接受 `job_id`、`version`、`translations`、`approved_unchanged`、完整 `backup`、`backup_version` 和布尔 `discard_existing: true`；服务端重新生成备份并精确核对，不信任客户端身份或旧快照。普通 `job-save` 不接受此备份包。
+
+保存前在共用文章锁内再次核对版本，在 WordPress options 中创建 `belaro_cte_backup_<文章ID>_<版本>`，设置不自动加载并回读确认，不可覆盖。备份完成后再次核对版本，才调用 WPML 保存全部译文，`complete = 0` 且所有可翻译字段 `finished = 0`。成功返回 `needs-review`、`source_id`、`job_id`、`target_id` 和 `backup_key`；这表示旧任务译文已被替换，**不是完成翻译或发布**。人工打开 CTE 左右对照审核后，才由维护者决定完成/发布及前端构建。
+
+#### 发布隔离、备份与限制
+
+- 中文目标可不存在、为可编辑草稿或已发布文章；其他状态及 `_icl_lang_duplicate_of` 重复副本拒绝。重译接口只更新未完成任务，不直接修改中文目标 post/meta 或状态，已发布旧中文在审核前继续在线。保存后回读原文、目标和任务字段；第三方 hook 导致目标变化时报告失败，不声称已安全完成。
+- 完整当前英文包通过 WPML package API 生成，与任务全部字段逐项核对，覆盖新增/删除 ACF 字段，而非只核对标题。当前采取严格全字段比对；WPML 已翻译分类裁剪、第三方过滤器或复杂页面构建器使两包不同，也会保守拒绝，需人工核查，不绕过差异。此功能不承诺兼容所有包类型。
+- 仅允许本地手动 CTE，拒绝 ATE、远程、自动、已完成/取消任务及其他账号任务。无自动任务刷新、取消或历史清理；原空白任务流程仍严格拒绝人工内容。
+- 本地原包与服务端备份均需保留。备份可能包含私密文章及自定义字段，不上传公开目录、不提交 Git，限制本地目录和数据库访问。服务端不提供公开下载/删除接口，不自动过期；由管理员按站点备份策略归档和清理，防止 options 长期积累。需要恢复时先由管理员核对任务/文章版本，手动处理，**没有自动恢复或回滚保证**。
+- POST 含备份和译文，总 body 限制 4 MB；过大时拒绝，转人工流程。锁只约束本项目 Agent 接口，不覆盖 WPML UI、其他插件或后台进程，操作期间不要同时编辑同一文章/任务。
+- 备份失败不调用保存；已有同版本备份也拒绝覆盖。保存异常、回读冲突、超时或连接中断可能已部分保存；保留本地包和服务端备份，停止核查，禁止自动重试旧 POST、清锁或自动回滚。
+- 测试站至少验证：旧译文/进度替换为全新未完成内容；CTE 能继续编辑；已有已发布中文的内容、状态及线上页面不变；任务原文过期拒绝；版本冲突、权限和开关拒绝；备份可读取且不可覆盖。通过真实验收后再安排生产部署。本轮仅本地替身，未部署或重译线上文章 56。
+
 ### 本地测试
 
 ```powershell
 $env:PHP_BINARY='你的 PHP 可执行文件绝对路径'
-node --test tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-translation.test.mjs
+node --test tests/blog-cte-retranslate.test.mjs tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-translation.test.mjs
 ```
 
 包含任务读写流程、显式写入、默认关闭、REST 权限、版本冲突、防覆盖、编码/参数校验和回读失败等替身用例。不代表真实 WPML 兼容、生产发布或浏览器验收通过。没有 PHP 时相关测试会跳过，需另行补跑。
+
+2026 年 11 月 30 日独立重译验证：`node --test tests/blog-cte-retranslate.test.mjs tests/blog-cte-prepare.test.mjs tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog.test.mjs tests/blog-i18n.test.mjs` 共 43 项主测试通过、无失败或跳过。PHP 8.4.11 实际执行重译的 11 组替身场景及默认关闭/错误版本检查，覆盖完整旧内容备份、备份失败及不可覆盖、全部译文重置为未完成、发布/无目标隔离、最新英文全字段核对、独立权限、丢弃确认、版本及共享锁、保存后副作用和失败不重试。两个 CTE 插件及两个 PHP 测试的 `php -l`、两份 CLI/校验脚本和新增 JS 测试的 `node --check`、`git diff --check` 通过。未执行无关前端生产构建，未部署、修改服务器权限/开关或重译线上文章 56；仍须测试站真实 WPML/ACFML 联调。
 
 2026 年 11 月 29 日本地验证：`node --test tests/blog-cte.test.mjs tests/blog-translation.test.mjs tests/blog-acf.test.mjs tests/blog-i18n.test.mjs tests/blog.test.mjs tests/deployment.test.mjs` 的 43 项主测试全部通过；PHP 子测试使用 PHP 8.4.11 实际执行，包含默认关闭场景。ACF 模拟后台构建及附带页面检查通过，其真实 Nginx HTTP 子测试因未配置环境跳过。新插件与 PHP 测试文件的 `php -l`、CLI `help` 和 `git diff --check` 通过。未执行未配置的独立 TypeScript/ESLint 命令，未操作真实 WPML 或部署生产。
 

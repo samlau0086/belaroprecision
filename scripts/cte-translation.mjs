@@ -28,3 +28,14 @@ export function validateJob(bundle, { translated = true } = {}) {
   }
   return { job_id: bundle.job_id, version: bundle.version, translations: values, approved_unchanged: approved };
 }
+
+// 重译包含有不可更改的旧内容备份；普通 job-save 不接受此 kind。
+export function validateRetranslation(bundle, options) {
+  if (bundle?.kind !== 'cte-retranslation' || typeof bundle.backup !== 'string' || !/^[a-f0-9]{64}$/.test(bundle.backup_version ?? '')) throw new Error('重新翻译包缺少旧内容备份或版本。');
+  const backup = JSON.parse(bundle.backup);
+  if (!backup || backup.source_id !== bundle.source_id || backup.target_id !== bundle.target_id || backup.job_id !== bundle.job_id
+    || !backup.source?.post || !backup.source.meta || !backup.job || !Array.isArray(backup.job.elements)
+    || backup.job.job_id != bundle.job_id || backup.job.original_doc_id != bundle.source_id
+    || (bundle.target_id > 0 ? !backup.target?.post || !backup.target.meta : backup.target !== null)) throw new Error('重新翻译备份身份或结构无效。');
+  return { ...validateJob({ ...bundle, kind: 'cte-job' }, options), backup: bundle.backup, backup_version: bundle.backup_version };
+}
