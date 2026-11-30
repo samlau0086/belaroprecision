@@ -78,6 +78,38 @@ test('重译错文章/非空导出拒绝，保存失败不自动重试、不输�
 });
 
 const php = process.env.PHP_BINARY || 'php';
+test('差异诊断单次 GET、输出白名单、异常字段脱敏且不接受写入参数', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  const response = { kind: 'cte-field-diagnostics', source_id: 56, job_id: 17, target_id: 115, matches: false, total_differences: 1, truncated: false, differences: [{ field: 'title', change: 'data-changed', source: 'secret' }], backup: 'secret' };
+  try {
+    globalThis.fetch = async (url, options) => { calls.push({ url: url.href, options }); return { ok: true, json: async () => response }; };
+    const result = JSON.parse(await main(['job-retranslate-diagnose', '56'], env));
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/cte\/retranslate\/diagnostics\/posts\/56$/);
+    assert.equal(calls[0].options.method, 'GET');
+    assert.equal(calls[0].options.body, undefined);
+    assert.doesNotMatch(JSON.stringify(result), /secret|backup|source"/);
+    for (const field of ['secret\ncontrol', 'title\n', '', 'x'.repeat(161), '中文字段']) {
+      response.differences[0].field = field;
+      assert.equal(JSON.parse(await main(['job-retranslate-diagnose', '56'], env)).differences[0].field, '[redacted]');
+    }
+    for (const mutate of [r => { r.source_id = 57; }, r => { r.matches = true; }, r => { r.truncated = true; }, r => { r.total_differences = -1; }, r => { r.differences[0].change = 'secret'; }]) {
+      const invalid = structuredClone(response); mutate(invalid);
+      globalThis.fetch = async () => ({ ok: true, json: async () => invalid });
+      await assert.rejects(main(['job-retranslate-diagnose', '56'], env), /响应不兼容/);
+    }
+    for (const args of [[], ['56', '--write'], ['56', 'file.json'], ['9007199254740992']]) {
+      globalThis.fetch = () => { assert.fail('参数错误不应发送请求'); };
+      await assert.rejects(main(['job-retranslate-diagnose', ...args], env), /仅支持只读诊断/);
+    }
+    let failures = 0;
+    globalThis.fetch = async () => { failures++; return { ok: false, status: 409, json: async () => ({ message: 'secret' }) }; };
+    await assert.rejects(main(['job-retranslate-diagnose', '56'], env), error => /HTTP 409/.test(error.message) && !/secret/.test(error.message));
+    assert.equal(failures, 1);
+  } finally { globalThis.fetch = original; }
+});
+
 test('重译 PHP 备份、原文一致性、权限、发布隔离和版本门禁（替身）', { skip: spawnSync(php, ['-v']).error ? '未找到 PHP，请设置 PHP_BINARY' : false }, () => {
   for (const args of [[], ['--retranslate-disabled'], ['--wrong-version']]) {
     const result = spawnSync(php, ['tests/blog-cte-retranslate-plugin.test.php', ...args], { encoding: 'utf8' });

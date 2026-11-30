@@ -47,6 +47,43 @@ test('HTTP 和非 JSON 错误不输出响应中的凭证', async () => {
   })));
 });
 
+test('错误诊断仅显示精确白名单原因，GET/POST 失败均不重试', async () => {
+  const reason = '只允许明确使用经典编辑器的任务；不自动迁移 ATE。';
+  for (const body of [undefined, { discard_existing: true }]) {
+    let calls = 0;
+    await assert.rejects(request(configuration(env), 'cte/retranslate/posts/56', body, async () => {
+      calls++;
+      return { ok: false, status: 409, json: async () => ({
+        code: 'belaro_translation_error', message: reason,
+        data: { status: 409, password: env.WP_TRANSLATION_APP_PASSWORD },
+        stack: env.WP_TRANSLATION_APP_PASSWORD,
+      }) };
+    }), error => error.message.includes('belaro_translation_error') && error.message.includes(reason)
+      && !error.message.includes(env.WP_TRANSLATION_APP_PASSWORD));
+    assert.equal(calls, 1);
+  }
+});
+
+test('未知、拼接、HTML、任意附加字段及不兼容错误结构全部隐藏', async () => {
+  const secret = env.WP_TRANSLATION_APP_PASSWORD;
+  const reason = '任务已完成或不是等待翻译/翻译中状态。';
+  const cases = [
+    { code: secret, message: secret, data: { status: 409 } },
+    { code: 'belaro_translation_error', message: `${reason}${secret}`, data: { status: 409 } },
+    { code: 'belaro_translation_error', message: `<html>${secret}</html>`, data: { status: 409 } },
+    { code: 'belaro_translation_error', message: { password: secret }, data: { status: 409 } },
+    { code: 'belaro_translation_error', message: reason, data: { status: 403, secret } },
+    { code: 'belaro_translation_error', message: secret },
+    [secret], null, secret,
+  ];
+  for (const data of cases) {
+    await assert.rejects(request(configuration(env), 'config', undefined, async () => ({
+      ok: false, status: 409, json: async () => data,
+    })), error => error.message.includes('隐藏') && !error.message.includes(secret)
+      && !error.message.includes('<html>') && !error.message.includes(reason));
+  }
+});
+
 test('翻译包通过后只提交版本和译文，不提交字段定义或来源 ID', () => {
   assert.deepEqual(Object.keys(validatePackage(bundle())), ['source_version', 'target_version', 'translations']);
 });

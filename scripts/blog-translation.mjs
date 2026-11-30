@@ -3,6 +3,53 @@ import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateJob, validateRetranslation } from './cte-translation.mjs';
 
+// 只输出本地白名单中的常量，不回显服务端任意文本、堆栈或 data 附加字段。
+const safeErrorReasons = new Map([
+  ['belaro_translation_error', [
+    '任务已完成或不是等待翻译/翻译中状态。',
+    '任务翻译员与预期账号不符；不能代替其他翻译员写入。',
+    '只允许明确使用经典编辑器的任务；不自动迁移 ATE。',
+    '已有译文状态或权限不允许此操作。',
+    '中文草稿语言关联不一致。',
+    'WPML 任务结构或文章关联不兼容。',
+    '任务缺少有效翻译记录标识。',
+    '任务语言不匹配。',
+    '没有对应中文任务；请在 WPML 中创建本地 CTE 任务并分配给接口账号。',
+    '任务缺少可翻译单元。',
+    'WPML 字段结构不兼容。',
+    '任务包含重复字段或不支持的编码；需人工核查。',
+    '原文字段不是有效 UTF-8/base64，拒绝猜测解码。',
+    '任务已有译文或人工进度，禁止覆盖。',
+    '只允许未完成的本地手动 CTE 任务；请在 WPML 后台更新任务，不自动新建或迁移。',
+    '完整任务关联不一致。',
+    '完整任务缺少字段。',
+    '完整任务字段结构不兼容。',
+    '无法核对当前英文包。',
+    '当前英文包编码不兼容。',
+    'CTE 任务原文与当前英文包不一致（含新增/删除字段）；请先在 WPML 后台更新任务。分类裁剪等无法精确核对的包也需人工处理。',
+    '重新翻译接口未启用；请先完成测试站联调。',
+    '重新翻译仅适配 WPML 5.4.1 及其原文包 API。',
+    '重新翻译权限或依赖不满足。',
+    '此文章已有 Agent 写入锁；请先核实后台，不自动重试。',
+    '原文、任务、草稿或配置已变化，请重新读取；不要重试旧写入。',
+  ]],
+  ['belaro_retranslate_forbidden', ['需要独立重新翻译权限。']],
+  ['belaro_translation_forbidden', ['需要专用翻译权限。']],
+  ['belaro_translation_https', ['翻译接口仅允许 HTTPS。']],
+  ['belaro_cte_dependency', ['缺少 Belaro Translation / CTE 插件。', '缺少 Belaro Agent Translation 插件。']],
+  ['belaro_translation_internal', ['翻译处理异常，请管理员检查服务端日志；不要盲目重复提交。']],
+]);
+
+function safeErrorDiagnostic(data, status) {
+  if (!data || Array.isArray(data) || typeof data !== 'object' || data.data?.status !== status) {
+    return '安全诊断：响应结构不兼容，详情已隐藏。';
+  }
+  const reasons = safeErrorReasons.get(data.code);
+  if (!reasons) return '安全诊断：未知错误码，详情已隐藏，请管理员检查日志。';
+  const reason = reasons.find(value => value === data.message);
+  return `错误码：${data.code}；安全原因：${reason ?? '未收录的错误原因，详情已隐藏，请管理员检查日志。'}`;
+}
+
 export function configuration(env = process.env) {
   const { WP_TRANSLATION_URL: address, WP_TRANSLATION_USER: user, WP_TRANSLATION_APP_PASSWORD: password } = env;
   if (!address || !user || !password) throw new Error('请配置 WP_TRANSLATION_URL、WP_TRANSLATION_USER、WP_TRANSLATION_APP_PASSWORD。');
@@ -22,9 +69,10 @@ export async function request(config, path, body, fetchImpl = fetch) {
     signal: AbortSignal.timeout(30000),
   });
   const data = await result.json().catch(() => null);
-  // 不输出原始响应或底层错误，避免代理及认证错误意外包含凭证。
+  // 白名单诊断不改变请求次数、写入确认或错误后的停止行为。
   if (!result.ok || !data || typeof data !== 'object') {
-    throw new Error(`翻译接口请求失败（HTTP ${result.status}）。请检查权限、版本冲突、依赖分类或后台日志；不要自动重试写入。`);
+    const diagnostic = result.ok ? '安全诊断：响应不是有效 JSON 对象。' : safeErrorDiagnostic(data, result.status);
+    throw new Error(`翻译接口请求失败（HTTP ${result.status}）。${diagnostic} 请检查权限、版本冲突、依赖分类或后台日志；不要自动重试写入。`);
   }
   return data;
 }
@@ -56,10 +104,24 @@ export function validatePackage(bundle) {
   return { source_version: bundle.source_version, target_version: bundle.target_version, translations };
 }
 
+// 响应也按白名单重建，防止服务端附加内容被意外打印。
+function fieldDiagnostics(data, sourceId) {
+  const fail = () => { throw new Error('字段差异诊断响应不兼容；详情已隐藏，未发送写入。'); };
+  const changes = ['added', 'removed', 'data-changed', 'format-changed', 'data-and-format-changed'];
+  if (data.kind !== 'cte-field-diagnostics' || data.source_id !== sourceId || !Number.isSafeInteger(data.job_id) || data.job_id < 1 || !Number.isSafeInteger(data.target_id) || data.target_id < 0 || typeof data.matches !== 'boolean' || !Number.isSafeInteger(data.total_differences) || data.total_differences < 0 || typeof data.truncated !== 'boolean' || !Array.isArray(data.differences)) fail();
+  if (data.matches !== (data.total_differences === 0) || data.truncated !== (data.total_differences > 200) || data.differences.length !== Math.min(data.total_differences, 200)) fail();
+  const differences = data.differences.map(item => {
+    if (!item || typeof item.field !== 'string' || !changes.includes(item.change)) fail();
+    const field = item.field.length > 0 && item.field.length <= 160 && !/[^A-Za-z0-9_:.\[\]/-]/.test(item.field) ? item.field : '[redacted]';
+    return { field, change: item.change };
+  });
+  return { kind: data.kind, source_id: sourceId, job_id: data.job_id, target_id: data.target_id, matches: data.matches, total_differences: data.total_differences, truncated: data.truncated, differences };
+}
+
 export async function main(args = process.argv.slice(2), env = process.env) {
   const [command, ...rest] = args;
   if (command === 'help' || !command) {
-    return '用法：config | job-config | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+    return '用法：config | job-config | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-diagnose <英文文章ID> | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
   }
   if (command === 'job-retranslate-validate' || command === 'job-retranslate-save') {
     const saving = command === 'job-retranslate-save';
@@ -86,6 +148,11 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     return JSON.stringify(result, null, 2);
   }
   const config = configuration(env);
+  if (command === 'job-retranslate-diagnose') {
+    if (rest.length !== 1 || !/^[1-9]\d*$/.test(rest[0]) || !Number.isSafeInteger(Number(rest[0]))) throw new Error('用法：job-retranslate-diagnose <英文文章ID>；仅支持只读诊断，不接受写入参数。');
+    const data = await request(config, `cte/retranslate/diagnostics/posts/${rest[0]}`);
+    return JSON.stringify(fieldDiagnostics(data, Number(rest[0])), null, 2);
+  }
   if (command === 'job-prepare') {
     const flags = rest.slice(1);
     if (!/^[1-9]\d*$/.test(rest[0] || '') || !Number.isSafeInteger(Number(rest[0])) || new Set(flags).size !== flags.length || flags.some(flag => !['--write', '--recreate-cancelled'].includes(flag))) throw new Error('用法：job-prepare <英文文章ID> [--recreate-cancelled] [--write]；不传 --write 仅预检。');

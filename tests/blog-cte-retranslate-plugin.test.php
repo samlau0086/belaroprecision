@@ -40,11 +40,41 @@ function retranslation_input() {
 reset_retranslation();
 if (in_array('--retranslate-disabled', $argv, true) || in_array('--wrong-version', $argv, true)) {
     rejects(function () { Belaro\CTERetranslate\package(51); }, 503);
+    rejects(function () { Belaro\CTERetranslate\diagnostics(51); }, 503);
     expect(!$GLOBALS['s']['writes'] && !$GLOBALS['s']['locks']);
     echo "开关或版本门禁全部通过\n";
     exit;
 }
 $tests = [];
+$tests['只读诊断全部差异类型且不返回内容或写入'] = function () {
+    $same = Belaro\CTERetranslate\diagnostics(51);
+    expect($same['matches'] === true && $same['total_differences'] === 0 && $same['differences'] === []);
+    foreach (['added', 'removed', 'data-changed', 'format-changed', 'data-and-format-changed'] as $change) {
+        reset_retranslation();
+        if ($change === 'added') $GLOBALS['s']['contents']['new_acf'] = ['data' => 'secret-content'];
+        elseif ($change === 'removed') unset($GLOBALS['s']['contents']['title']);
+        else {
+            if ($change !== 'format-changed') $GLOBALS['s']['contents']['title']['data'] = base64_encode('secret-content');
+            if ($change !== 'data-changed') $GLOBALS['s']['contents']['title']['format'] = 'secret-format';
+        }
+        $result = Belaro\CTERetranslate\diagnostics(51);
+        expect(!$result['matches'] && $result['total_differences'] === 1 && !$result['truncated']);
+        expect($result['differences'] === [['field' => $change === 'added' ? 'new_acf' : 'title', 'change' => $change]]);
+        expect(!str_contains(json_encode($result), 'secret') && !isset($result['backup'], $result['fields']));
+        rejects(function () { Belaro\CTERetranslate\package(51); }, 409);
+        rejects(function () { Belaro\CTERetranslate\save(51, ['discard_existing' => true]); }, 409);
+        expect(!$GLOBALS['s']['writes'] && !$GLOBALS['s']['locks']);
+    }
+};
+$tests['诊断异常字段名脱敏且输出有上限'] = function () {
+    $GLOBALS['s']['contents']["private\ncontent"] = ['data' => 'secret'];
+    $result = Belaro\CTERetranslate\diagnostics(51);
+    expect($result['differences'] === [['field' => '[redacted]', 'change' => 'added']]);
+    for ($i = 0; $i < 205; $i++) $GLOBALS['s']['contents']['extra_' . $i] = ['data' => 'secret'];
+    $result = Belaro\CTERetranslate\diagnostics(51);
+    expect($result['truncated'] && $result['total_differences'] === 206 && count($result['differences']) === 200);
+    expect(!$GLOBALS['s']['writes'] && !$GLOBALS['s']['locks']);
+};
 $tests['只读导出备份与空译文，不放宽原接口'] = function () {
     $bundle = Belaro\CTERetranslate\package(51);
     expect($bundle['kind'] === 'cte-retranslation' && (array) $bundle['translations'] === ['title' => '', 'link' => '']);
@@ -91,6 +121,7 @@ $tests['ATE远程自动完成取消及其他账号不允许替换'] = function (
         reset_retranslation();
         $GLOBALS['s']['job']->$key = $value;
         rejects(function () { Belaro\CTERetranslate\package(51); }, $key === 'translator_id' ? 403 : 409);
+        rejects(function () { Belaro\CTERetranslate\diagnostics(51); }, $key === 'translator_id' ? 403 : 409);
         expect(!$GLOBALS['s']['writes']);
     }
 };
@@ -165,10 +196,15 @@ $tests['REST独立权限与HTTPS，配置显示独立开关'] = function () {
     };
     expect(($routes[0]['callback'])($request)->data['kind'] === 'cte-retranslation');
     expect(($routes[1]['callback'])($request)->data['status'] === 413);
+    $diagnostic_routes = $GLOBALS['routes']['belaro/v1/translations/cte/retranslate/diagnostics/posts/(?P<id>[1-9][0-9]*)'];
+    expect(count($diagnostic_routes) === 1 && $diagnostic_routes[0]['methods'] === 'GET');
+    expect(($diagnostic_routes[0]['callback'])($request)->data['matches'] === true);
     expect(!$GLOBALS['s']['writes'] && !$GLOBALS['s']['locks']);
     foreach (['belaro_retranslate_blog', 'belaro_translate_blog', 'edit_posts'] as $cap) {
         $GLOBALS['s']['denied'] = [$cap];
         foreach ($routes as $route) expect(($route['permission_callback'])()->data['status'] === 403);
+        expect(($diagnostic_routes[0]['permission_callback'])()->data['status'] === 403);
+        rejects(function () { Belaro\CTERetranslate\diagnostics(51); }, 403);
     }
     $GLOBALS['s']['denied'] = [];
     $GLOBALS['s']['ssl'] = false;

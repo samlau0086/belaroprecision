@@ -55,7 +55,8 @@ function current_contents($post_id, $languages)
     return $contents;
 }
 
-function snapshot($post_id)
+/** 共享只读任务检查；差异诊断不生成或保存内容备份。 */
+function inspection($post_id)
 {
     require_ready();
     $bundle = \Belaro\CTE\snapshot($post_id, true, null, true);
@@ -72,11 +73,41 @@ function snapshot($post_id)
     }
     ksort($stored);
     $current = current_contents($post_id, $bundle['languages']);
-    \Belaro\Translation\check($stored === $current, 'CTE 任务原文与当前英文包不一致（含新增/删除字段）；请先在 WPML 后台更新任务。分类裁剪等无法精确核对的包也需人工处理。', 409);
     $expected = array_column($bundle['fields'], null, 'id');
     ksort($translatable);
     ksort($expected);
     \Belaro\Translation\check($translatable === $expected, '完整任务与可翻译字段不一致。', 409);
+    $target_meta = $bundle['target_id'] ? get_post_meta($bundle['target_id']) : [];
+    \Belaro\Translation\check(empty($target_meta['_icl_lang_duplicate_of']), '中文目标为重复副本，不能安全替换任务。', 409);
+    return compact('bundle', 'job', 'stored', 'current');
+}
+
+function diagnostics($post_id)
+{
+    $state = inspection($post_id);
+    $stored = $state['stored'];
+    $current = $state['current'];
+    $differences = [];
+    $total = 0;
+    $ids = array_unique(array_merge(array_keys($stored), array_keys($current)));
+    sort($ids, SORT_STRING);
+    foreach ($ids as $id) {
+        if (!array_key_exists($id, $stored)) $change = 'added';
+        elseif (!array_key_exists($id, $current)) $change = 'removed';
+        elseif ($stored[$id] === $current[$id]) continue;
+        elseif ($stored[$id]['format'] !== $current[$id]['format']) $change = $stored[$id]['data'] !== $current[$id]['data'] ? 'data-and-format-changed' : 'format-changed';
+        else $change = 'data-changed';
+        $total++;
+        // 不回显异常字段名、正文、译文、摘要哈希或备份。
+        if (count($differences) < 200) $differences[] = ['field' => is_string($id) && strlen($id) <= 160 && preg_match('~\A[A-Za-z0-9_:.\[\]/-]+\z~D', $id) ? $id : '[redacted]', 'change' => $change];
+    }
+    return ['kind' => 'cte-field-diagnostics', 'source_id' => $post_id, 'job_id' => $state['bundle']['job_id'], 'target_id' => $state['bundle']['target_id'], 'matches' => $stored === $current, 'total_differences' => $total, 'truncated' => $total > 200, 'differences' => $differences];
+}
+
+function snapshot($post_id)
+{
+    ['bundle' => $bundle, 'job' => $job, 'stored' => $stored, 'current' => $current] = inspection($post_id);
+    \Belaro\Translation\check($stored === $current, 'CTE 任务原文与当前英文包不一致（含新增/删除字段）；请先在 WPML 后台更新任务。分类裁剪等无法精确核对的包也需人工处理。', 409);
     $source = ['post' => (array) get_post($post_id), 'meta' => get_post_meta($post_id)];
     $target = $bundle['target_id'] ? ['post' => (array) get_post($bundle['target_id']), 'meta' => get_post_meta($bundle['target_id'])] : null;
     // WPML 的未完成保存也可能删除 duplicate 标记，故不接收重复副本目标。
@@ -146,6 +177,11 @@ function save($post_id, $input)
 }
 
 add_action('rest_api_init', static function () {
+    register_rest_route('belaro/v1', '/translations/cte/retranslate/diagnostics/posts/(?P<id>[1-9][0-9]*)', [
+        ['methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => static function ($request) {
+            return \Belaro\Translation\response(static function () use ($request) { return diagnostics((int) $request['id']); });
+        }],
+    ]);
     register_rest_route('belaro/v1', '/translations/cte/retranslate/posts/(?P<id>[1-9][0-9]*)', [
         ['methods' => 'GET', 'permission_callback' => __NAMESPACE__ . '\\permission', 'callback' => static function ($request) {
             return \Belaro\Translation\response(static function () use ($request) { return package((int) $request['id']); });

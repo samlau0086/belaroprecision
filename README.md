@@ -682,6 +682,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 
 独立的任务准备入口（2026 年 11 月 29 日）：新增 `wordpress/mu-plugins/belaro-agent-cte-prepare.php` 和 `job-prepare <英文文章ID> [--write]`。默认仅只读预检；显式写入时为没有任何译文/任务关联的英文原文创建本地中文空任务，固定分配给用户名 `translator`，动态读取用户 ID。依赖独立默认关闭的 `BELARO_CTE_PREPARE_ENABLED` PHP 常量和 `belaro_prepare_blog_translation` 权限，仅适配已核对源码的 WPML 5.4.1。不替换其他翻译员任务、不覆盖人工内容、不完成或发布；已有合规空任务返回 `existing`。为防止 WPML 创建 hook 派发 ATE，本版在 ATE 账号可用时保守拒绝新建，也拒绝已有其他语言译文/占位的场景。部署、授权、限制和真实联调步骤见翻译指南第 9 节。38 项本地回归测试通过（含 PHP 替身），真实 WPML 创建及保存仍未完成验收；未部署、未给文章 56 新建任务。无需新增 Node 环境变量、依赖或模型 API。
 
+只读字段差异诊断（2026 年 11 月 30 日）：更新服务器同名 `belaro-agent-cte-retranslate.php` 后，可执行 `node --env-file=.env.translation scripts/blog-translation.mjs job-retranslate-diagnose 56`。独立 GET 端点仅返回任务/文章 ID、是否匹配、差异数量及字段名/差异类型，区分新增、删除、内容和格式变化，不返回正文、译文、备份或字段值。最多 200 项，异常字段名脱敏，CLI 按白名单输出。沿用原重译权限及任务检查，不写任务/锁/备份、不取消或重建任务，也不放宽导出/保存的严格原文一致性保护。无新增依赖或配置，操作细节见[翻译指南](docs/BLOG-TRANSLATION.md#只读字段差异诊断)。本地测试不能代替服务器真实诊断验收。
+
 同日补充取消历史重建：更新任务准备 MU 插件及本地 CLI 后，`job-prepare <ID>` 可识别状态为 `0`、单条历史、没有译文/进度/完成记录、没有中文目标且明确属于本地 CTE 的任务，返回 `cancelled_job_id`。状态 `0` 不是取消事件的证明；人工确认取消背景后，须另行显式授权并使用 `job-prepare <ID> --recreate-cancelled --write` 才能新建任务分配给 `translator`。旧任务不取消、不重分配，原字段回读核验；旧任务原属其他账号不影响此专用分支，但活动任务归属保护不变。仅允许与历史精确匹配的空中文占位；多条历史、ATE（含状态 `42`）、已完成/有人工内容或未知残留仍拒绝。失败可能部分创建，不自动重试。本地替身不能代替测试站真实重建与 CTE 联调；本次未部署或创建线上任务，详见第 9 节。
 
 该功能是**默认关闭的实验性 WPML 适配器**。已在本站 WPML 5.4.1 验证配置能力接口，真实任务读取及未完成保存尚未完成兼容验收。需额外部署 `wordpress/mu-plugins/belaro-agent-cte.php`，先用 `job-config` 检查能力，再在测试环境 `wp-config.php` 中显式设置 `BELARO_CTE_JOBS_ENABLED` 为 `true`；测试通过后才考虑生产启用。仅接收分配给接口账号、所有译文字段为空且字段完成标记为 0、状态为等待翻译或翻译中的本地 CTE 任务，不创建任务、不覆盖人工译文、不完成任务、不发布或部署。版本与并发检查不能替代 WPML 事务，执行期间不要同时编辑同一任务；失败不自动重试。旧版接口会拒绝空白的 `In progress` 任务；需重新上传更新后的同名 MU 插件，仅更新本地脚本无效，无需删除或重建任务。
@@ -695,6 +697,8 @@ Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order
 ## 10. 测试与质量检查
 
 2026 年 11 月 29 日 Blog 多语言前端验证：`node --test tests/blog.test.mjs tests/blog-i18n.test.mjs tests/blog-acf.test.mjs` 的 17 项通过；子进程另有全站布局 2 项、Agent 发现与 Markdown 4 项通过，真实 Nginx HTTP 1 项跳过。隔离模拟构建生成 34 页，覆盖八种宽度共 272 次字号与溢出检查，以及中文列表、分类、详情、语言互切、无 JavaScript 和中文评论 ID。真实 `npm run build` 因 WordPress GraphQL 连接超时未完成；另一公开只读查询的英中已发布文章均为空，不能视为真实内容验收通过。本轮未部署或发布后台文章，完整边界及上线步骤见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。
+
+CLI 脱敏诊断（2026 年 11 月 30 日）：翻译命令遇到 HTTP 失败时，仅输出本地白名单错误码和精确匹配的固定原因；未知原因、响应正文、堆栈及附加字段不回显。无需新参数、环境变量或服务器插件更新，不改变请求次数及原有写入保护，失败后仍停止、不自动重试。诊断边界见 [翻译指南第 9 节](docs/BLOG-TRANSLATION.md#错误与并发处理)。
 
 ### Blog 翻译接口验证（2026 年 11 月 28 日）
 
