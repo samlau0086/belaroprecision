@@ -6,15 +6,39 @@ require __DIR__ . '/blog-cte-plugin.test.php';
 define('ICL_SITEPRESS_VERSION', in_array('--wrong-version', $argv, true) ? '5.4.2' : '5.4.1');
 if (!in_array('--retranslate-disabled', $argv, true)) define('BELARO_CTE_RETRANSLATE_ENABLED', true);
 class WPML_Element_Translation_Package {
+    public static function termsCoveredInLanguage($ids, $language) {
+        expect($language === 'zh-cn');
+        return $GLOBALS['s']['covered_terms'] ?? [];
+    }
     public function clearCache() { $GLOBALS['s']['cache_cleared'] = true; }
     public function create_translation_package($post, $original = false) {
         expect($post->ID === 51 && $original === true && $GLOBALS['s']['cache_cleared']);
+        if (!empty($GLOBALS['s']['term_side_effect']) && $GLOBALS['s']['writes']) $GLOBALS['s']['terms'][138]->description = '意外变化';
         return ['contents' => $GLOBALS['s']['contents']];
     }
     public function filter_translation_package_for_lang($package, $post, $target, $source = null) {
         expect($target === 'zh-cn' && $source === 'en-us');
         return $package;
     }
+}
+class TermTranslationStub {
+    public static function translations($ids, $language) {
+        expect($language === 'zh-cn');
+        return $GLOBALS['s']['term_translations'] ?? [];
+    }
+}
+if (!in_array('--without-term-api', $argv, true)) class_alias(TermTranslationStub::class, 'WPML\\TM\\Jobs\\TermTranslationInLanguage');
+define('OBJECT', 'OBJECT');
+class WP_Term {
+    public function __construct(public $term_id, public $term_taxonomy_id, public $taxonomy, public $name, public $description, public $slug = '') {}
+}
+function get_term_by($field, $id, $taxonomy, $output, $filter) {
+    expect($field === 'term_taxonomy_id' && $taxonomy === '' && $output === OBJECT && $filter === 'raw');
+    return $GLOBALS['s']['terms'][$id] ?? false;
+}
+function is_object_in_term($post_id, $taxonomy, $term_id) {
+    expect($post_id === 51);
+    return in_array([$taxonomy, $term_id], $GLOBALS['s']['post_terms'] ?? [], true);
 }
 require __DIR__ . '/../wordpress/mu-plugins/belaro-agent-cte-retranslate.php';
 function reset_retranslation() {
@@ -37,6 +61,18 @@ function retranslation_input() {
     $bundle = Belaro\CTERetranslate\package(51);
     return array_intersect_key($bundle, array_flip(['job_id', 'version', 'backup', 'backup_version'])) + ['discard_existing' => true, 'translations' => ['title' => '数控 5 轴', 'link' => '/contact/'], 'approved_unchanged' => ['link']];
 }
+function add_covered_term() {
+    $s =& $GLOBALS['s'];
+    // 故意让 term_id 与 term_taxonomy_id 不同，防止混用。
+    $s['terms'] = [38 => new WP_Term(28, 38, 'category', 'Design', 'Design guide'), 138 => new WP_Term(128, 138, 'category', '设计', '设计指南')];
+    $s['post_terms'] = [['category', 28]];
+    $s['covered_terms'] = [38];
+    $s['term_translations'] = [38 => 138];
+    $s['languages'][38] = (object) ['language_code' => 'en-us', 'source_language_code' => null, 'trid' => 300];
+    $s['languages'][138] = (object) ['language_code' => 'zh-cn', 'source_language_code' => 'en-us', 'trid' => 300];
+    $s['contents']['t_38'] = ['data' => base64_encode('Design'), 'format' => 'base64'];
+    $s['contents']['tdesc_38'] = ['data' => base64_encode('Design guide'), 'format' => 'base64'];
+}
 reset_retranslation();
 if (in_array('--retranslate-disabled', $argv, true) || in_array('--wrong-version', $argv, true)) {
     rejects(function () { Belaro\CTERetranslate\package(51); }, 503);
@@ -45,7 +81,107 @@ if (in_array('--retranslate-disabled', $argv, true) || in_array('--wrong-version
     echo "开关或版本门禁全部通过\n";
     exit;
 }
+if (in_array('--without-term-api', $argv, true)) {
+    add_covered_term();
+    expect(Belaro\CTERetranslate\configuration()['term_coverage_api'] === false);
+    expect(Belaro\CTERetranslate\diagnostics(51)['total_differences'] === 2);
+    rejects(function () { Belaro\CTERetranslate\package(51); }, 409);
+    expect(!$GLOBALS['s']['writes'] && !$GLOBALS['s']['locks']);
+    echo "缺少分类 API 保守拒绝全部通过\n";
+    exit;
+}
 $tests = [];
+$tests['已关联且有真实中文的裁剪字段精确兼容，不写分类或线上文章'] = function () {
+    add_covered_term();
+    $result = Belaro\CTERetranslate\diagnostics(51);
+    expect($result['matches'] && $result['differences'] === [] && $result['total_differences'] === 0);
+    expect($result['total_omitted_term_fields'] === 2 && $result['omitted_term_fields'] === ['t_38', 'tdesc_38']);
+    expect(!$GLOBALS['s']['writes'] && !$GLOBALS['s']['locks']);
+    $terms = serialize($GLOBALS['s']['terms']);
+    $posts = serialize($GLOBALS['s']['posts']);
+    $data = retranslation_input();
+    expect(Belaro\CTERetranslate\save(51, $data)['status'] === 'needs-review');
+    expect($GLOBALS['s']['writes'] === 1 && serialize($GLOBALS['s']['terms']) === $terms && serialize($GLOBALS['s']['posts']) === $posts);
+    expect(count($GLOBALS['s']['job']->elements) === 2);
+    reset_retranslation(); add_covered_term();
+    $GLOBALS['s']['terms'][38]->description = '';
+    $GLOBALS['s']['contents']['tdesc_38']['data'] = '';
+    expect(Belaro\CTERetranslate\diagnostics(51)['matches']);
+    $data = retranslation_input();
+    $GLOBALS['s']['term_side_effect'] = true;
+    rejects(function () use ($data) { Belaro\CTERetranslate\save(51, $data); }, 500);
+    expect($GLOBALS['s']['writes'] === 1 && count($GLOBALS['s']['locks']) === 1);
+};
+$tests['无实际译文、关联异常或字段不精确均不裁剪'] = function () {
+    foreach (['not-covered', 'only-active-job', 'missing-term', 'wrong-taxonomy', 'wrong-ttid', 'wrong-language', 'wrong-source-language', 'wrong-trid', 'not-attached', 'name-mismatch', 'description-mismatch', 'format-mismatch', 'half-pair', 'noncanonical-id'] as $case) {
+        reset_retranslation(); add_covered_term();
+        $s =& $GLOBALS['s'];
+        if ($case === 'not-covered') $s['covered_terms'] = [];
+        if ($case === 'only-active-job') $s['term_translations'] = [];
+        if ($case === 'missing-term') unset($s['terms'][138]);
+        if ($case === 'wrong-taxonomy') $s['terms'][138]->taxonomy = 'post_tag';
+        if ($case === 'wrong-ttid') $s['terms'][138]->term_taxonomy_id = 139;
+        if ($case === 'wrong-language') $s['languages'][138]->language_code = 'fr';
+        if ($case === 'wrong-source-language') $s['languages'][38]->source_language_code = 'fr';
+        if ($case === 'wrong-trid') $s['languages'][138]->trid = 301;
+        if ($case === 'not-attached') $s['post_terms'] = [];
+        if ($case === 'name-mismatch') $s['contents']['t_38']['data'] = base64_encode('Other');
+        if ($case === 'description-mismatch') $s['contents']['tdesc_38']['data'] = base64_encode('Other');
+        if ($case === 'format-mismatch') $s['contents']['tdesc_38']['format'] = 'text';
+        if ($case === 'half-pair') unset($s['contents']['tdesc_38']);
+        if ($case === 'noncanonical-id') { $s['contents']['t_038'] = $s['contents']['t_38']; unset($s['contents']['t_38']); }
+        $result = Belaro\CTERetranslate\diagnostics(51);
+        expect(!$result['matches'] && $result['omitted_term_fields'] === [], $case);
+        rejects(function () { Belaro\CTERetranslate\package(51); }, 409);
+        expect(!$s['writes'] && !$s['locks']);
+    }
+};
+$tests['已有分类字段及分类meta、正文、ACF仍严格比较'] = function () {
+    foreach (['existing-changed', 'existing-deleted', 'partial-existing', 'term-meta', 'body', 'acf'] as $case) {
+        reset_retranslation(); add_covered_term();
+        $s =& $GLOBALS['s'];
+        if (str_starts_with($case, 'existing') || $case === 'partial-existing') {
+            $s['extra_elements'][] = (object) ['tid' => 30, 'field_type' => 't_38', 'field_format' => 'base64', 'field_data' => base64_encode('Old'), 'field_translate' => 0, 'field_data_translated' => '', 'field_finished' => 0];
+            if ($case === 'existing-deleted') unset($s['contents']['t_38']);
+            if ($case === 'partial-existing') $s['extra_elements'][1]->field_data = base64_encode('Design');
+        } else $s['contents'][$case === 'term-meta' ? 'tfield-seo-38' : $case] = ['data' => base64_encode('New'), 'format' => 'base64'];
+        expect(!Belaro\CTERetranslate\diagnostics(51)['matches']);
+        rejects(function () { Belaro\CTERetranslate\package(51); }, 409);
+        expect(!$s['writes'] && !$s['locks']);
+    }
+};
+$tests['省略字段和真实分类译文仍参与导出后版本保护'] = function () {
+    foreach (['source-name', 'source-description', 'target', 'mapping', 'coverage', 'attachment'] as $case) {
+        reset_retranslation(); add_covered_term();
+        $data = retranslation_input();
+        $s =& $GLOBALS['s'];
+        if ($case === 'source-name') { $s['terms'][38]->name = 'New'; $s['contents']['t_38']['data'] = base64_encode('New'); }
+        if ($case === 'source-description') { $s['terms'][38]->description = 'New'; $s['contents']['tdesc_38']['data'] = base64_encode('New'); }
+        if ($case === 'target') $s['terms'][138]->name = '人工修改';
+        if ($case === 'mapping') $s['term_translations'] = [];
+        if ($case === 'coverage') $s['covered_terms'] = [];
+        if ($case === 'attachment') $s['post_terms'] = [];
+        rejects(function () use ($data) { Belaro\CTERetranslate\save(51, $data); }, 409);
+        expect(!$s['writes'] && !$s['locks'], $case);
+    }
+};
+$tests['兼容清单有上限，不改变完整兼容判断'] = function () {
+    for ($id = 201; $id <= 301; $id++) {
+        $s =& $GLOBALS['s'];
+        $target = 1000 + $id;
+        $s['terms'][$id] = new WP_Term($id + 2000, $id, 'category', 'Name', 'Desc');
+        $s['terms'][$target] = new WP_Term($target + 2000, $target, 'category', '中文', '描述');
+        $s['post_terms'][] = ['category', $id + 2000];
+        $s['covered_terms'][] = $id;
+        $s['term_translations'][$id] = $target;
+        $s['languages'][$id] = (object) ['language_code' => 'en-us', 'source_language_code' => null, 'trid' => $id + 4000];
+        $s['languages'][$target] = (object) ['language_code' => 'zh-cn', 'source_language_code' => 'en-us', 'trid' => $id + 4000];
+        $s['contents']['t_' . $id] = ['data' => base64_encode('Name'), 'format' => 'base64'];
+        $s['contents']['tdesc_' . $id] = ['data' => base64_encode('Desc'), 'format' => 'base64'];
+    }
+    $result = Belaro\CTERetranslate\diagnostics(51);
+    expect($result['matches'] && $result['total_omitted_term_fields'] === 202 && count($result['omitted_term_fields']) === 200);
+};
 $tests['只读诊断全部差异类型且不返回内容或写入'] = function () {
     $same = Belaro\CTERetranslate\diagnostics(51);
     expect($same['matches'] === true && $same['total_differences'] === 0 && $same['differences'] === []);

@@ -110,8 +110,38 @@ test('差异诊断单次 GET、输出白名单、异常字段脱敏且不接受�
   } finally { globalThis.fetch = original; }
 });
 
+test('分类精确兼容诊断白名单、上限与旧服务端响应兼容', async () => {
+  const original = globalThis.fetch;
+  const response = { kind: 'cte-field-diagnostics', source_id: 56, job_id: 17, target_id: 115, matches: true, total_differences: 0, truncated: false, differences: [], total_omitted_term_fields: 2, omitted_term_fields: ['t_38', 'tdesc_38'], term_context: 'secret' };
+  try {
+    globalThis.fetch = async () => ({ ok: true, json: async () => response });
+    const result = JSON.parse(await main(['job-retranslate-diagnose', '56'], env));
+    assert.equal(result.matches, true);
+    assert.equal(result.total_omitted_term_fields, 2);
+    assert.deepEqual(result.omitted_term_fields, ['t_38', 'tdesc_38']);
+    assert.doesNotMatch(JSON.stringify(result), /secret|term_context/);
+    for (const mutate of [
+      r => { delete r.omitted_term_fields; }, r => { delete r.total_omitted_term_fields; },
+      r => { r.total_omitted_term_fields = 1; }, r => { r.total_omitted_term_fields = 4; },
+      r => { r.omitted_term_fields = ['t_38', 't_38']; }, r => { r.omitted_term_fields[0] = 'body'; },
+      r => { r.omitted_term_fields[0] = 't_38\n'; }, r => { r.omitted_term_fields[0] = 't_038'; },
+      r => { r.omitted_term_fields[0] = { secret: true }; },
+    ]) {
+      const invalid = structuredClone(response); mutate(invalid);
+      globalThis.fetch = async () => ({ ok: true, json: async () => invalid });
+      await assert.rejects(main(['job-retranslate-diagnose', '56'], env), /响应不兼容/);
+    }
+    const limited = { ...response, total_omitted_term_fields: 202, omitted_term_fields: Array.from({ length: 200 }, (_, i) => `t_${i + 1}`) };
+    globalThis.fetch = async () => ({ ok: true, json: async () => limited });
+    assert.equal(JSON.parse(await main(['job-retranslate-diagnose', '56'], env)).omitted_term_fields.length, 200);
+    const legacy = { ...response }; delete legacy.total_omitted_term_fields; delete legacy.omitted_term_fields;
+    globalThis.fetch = async () => ({ ok: true, json: async () => legacy });
+    assert.equal(JSON.parse(await main(['job-retranslate-diagnose', '56'], env)).total_omitted_term_fields, undefined);
+  } finally { globalThis.fetch = original; }
+});
+
 test('重译 PHP 备份、原文一致性、权限、发布隔离和版本门禁（替身）', { skip: spawnSync(php, ['-v']).error ? '未找到 PHP，请设置 PHP_BINARY' : false }, () => {
-  for (const args of [[], ['--retranslate-disabled'], ['--wrong-version']]) {
+  for (const args of [[], ['--retranslate-disabled'], ['--wrong-version'], ['--without-term-api']]) {
     const result = spawnSync(php, ['tests/blog-cte-retranslate-plugin.test.php', ...args], { encoding: 'utf8' });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.match(result.stdout, /全部通过/);

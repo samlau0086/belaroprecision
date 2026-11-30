@@ -115,7 +115,15 @@ function fieldDiagnostics(data, sourceId) {
     const field = item.field.length > 0 && item.field.length <= 160 && !/[^A-Za-z0-9_:.\[\]/-]/.test(item.field) ? item.field : '[redacted]';
     return { field, change: item.change };
   });
-  return { kind: data.kind, source_id: sourceId, job_id: data.job_id, target_id: data.target_id, matches: data.matches, total_differences: data.total_differences, truncated: data.truncated, differences };
+  const result = { kind: data.kind, source_id: sourceId, job_id: data.job_id, target_id: data.target_id, matches: data.matches, total_differences: data.total_differences, truncated: data.truncated, differences };
+  // 新服务器明确列出精确兼容项，旧服务器缺少这两个属性时仍可诊断。
+  if ('total_omitted_term_fields' in data || 'omitted_term_fields' in data) {
+    if (!Number.isSafeInteger(data.total_omitted_term_fields) || data.total_omitted_term_fields < 0 || data.total_omitted_term_fields % 2 !== 0 || !Array.isArray(data.omitted_term_fields) || data.omitted_term_fields.length !== Math.min(data.total_omitted_term_fields, 200)) fail();
+    if (data.omitted_term_fields.some(field => typeof field !== 'string' || field.length > 160 || !/^t(?:desc)?_[1-9][0-9]*$/.test(field) || /[^A-Za-z0-9_]/.test(field)) || new Set(data.omitted_term_fields).size !== data.omitted_term_fields.length) fail();
+    result.total_omitted_term_fields = data.total_omitted_term_fields;
+    result.omitted_term_fields = [...data.omitted_term_fields];
+  }
+  return result;
 }
 
 export async function main(args = process.argv.slice(2), env = process.env) {

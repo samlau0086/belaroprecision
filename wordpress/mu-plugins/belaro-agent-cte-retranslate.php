@@ -15,6 +15,7 @@ function configuration()
         'supported_wpml_version' => '5.4.1',
         'package_api' => class_exists('WPML_Element_Translation_Package') && method_exists('WPML_Element_Translation_Package', 'clearCache') && method_exists('WPML_Element_Translation_Package', 'create_translation_package') && method_exists('WPML_Element_Translation_Package', 'filter_translation_package_for_lang'),
         'permission' => current_user_can('belaro_retranslate_blog'),
+        'term_coverage_api' => is_callable(['WPML_Element_Translation_Package', 'termsCoveredInLanguage']) && is_callable(['WPML\\TM\\Jobs\\TermTranslationInLanguage', 'translations']),
     ];
 }
 
@@ -55,6 +56,45 @@ function current_contents($post_id, $languages)
     return $contents;
 }
 
+/** 只兼容 WPML 已裁剪且真实译文存在的名称/描述对，不忽略任务中已有字段。 */
+function covered_term_contents($post_id, $languages, $stored, $current)
+{
+    $omitted = [];
+    $context = [];
+    $ids = [];
+    foreach ($current as $id => $field) {
+        if (!preg_match('~\At_([1-9][0-9]*)\z~D', (string) $id, $match)) continue;
+        $ttid = (int) $match[1];
+        $description = 'tdesc_' . $ttid;
+        if ((string) $ttid !== $match[1] || array_key_exists($id, $stored) || array_key_exists($description, $stored) || !isset($current[$description])) continue;
+        if ($field['format'] !== 'base64' || $current[$description]['format'] !== 'base64') continue;
+        $ids[] = $ttid;
+    }
+    if (!$ids || !configuration()['term_coverage_api']) return compact('current', 'omitted', 'context');
+    $covered = \WPML_Element_Translation_Package::termsCoveredInLanguage($ids, $languages['target']);
+    $translations = \WPML\TM\Jobs\TermTranslationInLanguage::translations($ids, $languages['target']);
+    if (!is_array($covered) || !is_array($translations)) return compact('current', 'omitted', 'context');
+    foreach ($ids as $ttid) {
+        if (!in_array($ttid, $covered, true) || !isset($translations[$ttid]) || !is_int($translations[$ttid]) || $translations[$ttid] < 1 || $translations[$ttid] === $ttid) continue;
+        // 此处始终使用 term_taxonomy_id 查询；文章关联检查才使用 term_id。
+        $source = get_term_by('term_taxonomy_id', $ttid, '', OBJECT, 'raw');
+        $target = get_term_by('term_taxonomy_id', $translations[$ttid], '', OBJECT, 'raw');
+        if (!$source instanceof \WP_Term || !$target instanceof \WP_Term || (int) $source->term_taxonomy_id !== $ttid || (int) $target->term_taxonomy_id !== $translations[$ttid] || $source->taxonomy !== $target->taxonomy || is_object_in_term($post_id, $source->taxonomy, (int) $source->term_id) !== true) continue;
+        $source_language = \Belaro\Translation\details($ttid, 'tax_' . $source->taxonomy);
+        $target_language = \Belaro\Translation\details($translations[$ttid], 'tax_' . $target->taxonomy);
+        if (!is_object($source_language) || !is_object($target_language) || ($source_language->language_code ?? null) !== $languages['source'] || !empty($source_language->source_language_code) || ($target_language->language_code ?? null) !== $languages['target'] || ($target_language->source_language_code ?? null) !== $languages['source'] || (int) ($source_language->trid ?? 0) < 1 || (int) $source_language->trid !== (int) ($target_language->trid ?? 0)) continue;
+        $name = 't_' . $ttid;
+        $description = 'tdesc_' . $ttid;
+        if (base64_decode($current[$name]['data'], true) !== $source->name || base64_decode($current[$description]['data'], true) !== $source->description) continue;
+        unset($current[$name], $current[$description]);
+        array_push($omitted, $name, $description);
+        $context[$ttid] = ['source' => (array) $source, 'target' => (array) $target, 'source_language' => (array) $source_language, 'target_language' => (array) $target_language];
+    }
+    sort($omitted, SORT_STRING);
+    ksort($context);
+    return compact('current', 'omitted', 'context');
+}
+
 /** 共享只读任务检查；差异诊断不生成或保存内容备份。 */
 function inspection($post_id)
 {
@@ -72,14 +112,15 @@ function inspection($post_id)
         if ((int) $element->field_translate === 1) $translatable[$element->field_type] = ['id' => $element->field_type, 'tid' => (int) $element->tid, 'source' => base64_decode($element->field_data, true), 'format' => $element->field_format];
     }
     ksort($stored);
-    $current = current_contents($post_id, $bundle['languages']);
+    $raw_current = current_contents($post_id, $bundle['languages']);
+    ['current' => $current, 'omitted' => $omitted, 'context' => $term_context] = covered_term_contents($post_id, $bundle['languages'], $stored, $raw_current);
     $expected = array_column($bundle['fields'], null, 'id');
     ksort($translatable);
     ksort($expected);
     \Belaro\Translation\check($translatable === $expected, '完整任务与可翻译字段不一致。', 409);
     $target_meta = $bundle['target_id'] ? get_post_meta($bundle['target_id']) : [];
     \Belaro\Translation\check(empty($target_meta['_icl_lang_duplicate_of']), '中文目标为重复副本，不能安全替换任务。', 409);
-    return compact('bundle', 'job', 'stored', 'current');
+    return compact('bundle', 'job', 'stored', 'current', 'raw_current', 'omitted', 'term_context');
 }
 
 function diagnostics($post_id)
@@ -101,23 +142,24 @@ function diagnostics($post_id)
         // 不回显异常字段名、正文、译文、摘要哈希或备份。
         if (count($differences) < 200) $differences[] = ['field' => is_string($id) && strlen($id) <= 160 && preg_match('~\A[A-Za-z0-9_:.\[\]/-]+\z~D', $id) ? $id : '[redacted]', 'change' => $change];
     }
-    return ['kind' => 'cte-field-diagnostics', 'source_id' => $post_id, 'job_id' => $state['bundle']['job_id'], 'target_id' => $state['bundle']['target_id'], 'matches' => $stored === $current, 'total_differences' => $total, 'truncated' => $total > 200, 'differences' => $differences];
+    return ['kind' => 'cte-field-diagnostics', 'source_id' => $post_id, 'job_id' => $state['bundle']['job_id'], 'target_id' => $state['bundle']['target_id'], 'matches' => $stored === $current, 'total_differences' => $total, 'truncated' => $total > 200, 'differences' => $differences, 'total_omitted_term_fields' => count($state['omitted']), 'omitted_term_fields' => array_slice($state['omitted'], 0, 200)];
 }
 
 function snapshot($post_id)
 {
-    ['bundle' => $bundle, 'job' => $job, 'stored' => $stored, 'current' => $current] = inspection($post_id);
+    ['bundle' => $bundle, 'job' => $job, 'stored' => $stored, 'current' => $current, 'raw_current' => $raw_current, 'term_context' => $term_context] = inspection($post_id);
     \Belaro\Translation\check($stored === $current, 'CTE 任务原文与当前英文包不一致（含新增/删除字段）；请先在 WPML 后台更新任务。分类裁剪等无法精确核对的包也需人工处理。', 409);
     $source = ['post' => (array) get_post($post_id), 'meta' => get_post_meta($post_id)];
     $target = $bundle['target_id'] ? ['post' => (array) get_post($bundle['target_id']), 'meta' => get_post_meta($bundle['target_id'])] : null;
     // WPML 的未完成保存也可能删除 duplicate 标记，故不接收重复副本目标。
     \Belaro\Translation\check(!$target || empty($target['meta']['_icl_lang_duplicate_of']), '中文目标为重复副本，不能安全替换任务。', 409);
-    $backup = wp_json_encode(['source_id' => $post_id, 'target_id' => $bundle['target_id'], 'job_id' => $bundle['job_id'], 'source' => $source, 'target' => $target, 'job' => $job]);
+    $backup = wp_json_encode(['source_id' => $post_id, 'target_id' => $bundle['target_id'], 'job_id' => $bundle['job_id'], 'source' => $source, 'target' => $target, 'job' => $job, 'term_context' => $term_context]);
     \Belaro\Translation\check(is_string($backup), '无法序列化备份。', 500);
     $bundle['kind'] = 'cte-retranslation';
     $bundle['backup'] = $backup;
     $bundle['backup_version'] = \Belaro\Translation\digest($backup);
-    $bundle['version'] = \Belaro\Translation\digest([$bundle['version'], $bundle['backup_version'], $current]);
+    // 未进入任务的分类字段仍参与版本，不能用裁剪掩盖导出后的分类变化。
+    $bundle['version'] = \Belaro\Translation\digest([$bundle['version'], $bundle['backup_version'], $raw_current, $term_context]);
     return $bundle;
 }
 
@@ -160,7 +202,7 @@ function save($post_id, $input)
         $after = snapshot($post_id);
         $before_data = json_decode($bundle['backup'], true);
         $after_data = json_decode($after['backup'], true);
-        \Belaro\Translation\check($after['job_id'] === $bundle['job_id'] && $after['target_id'] === $bundle['target_id'] && $after['fields'] === $bundle['fields'] && $before_data['source'] === $after_data['source'] && $before_data['target'] === $after_data['target'], '保存后原文、目标或任务结构变化；可能部分保存，停止并核查，不自动回滚。', 500);
+        \Belaro\Translation\check($after['job_id'] === $bundle['job_id'] && $after['target_id'] === $bundle['target_id'] && $after['fields'] === $bundle['fields'] && $before_data['source'] === $after_data['source'] && $before_data['target'] === $after_data['target'] && $before_data['term_context'] === $after_data['term_context'], '保存后原文、目标或任务结构变化；可能部分保存，停止并核查，不自动回滚。', 500);
         foreach ($after_data['job']['elements'] as $element) {
             $id = $element['field_type'];
             if (array_key_exists($id, $values)) {
