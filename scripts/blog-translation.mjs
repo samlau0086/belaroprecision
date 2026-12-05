@@ -1,7 +1,12 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setDefaultResultOrder } from 'node:dns';
 import { validateJob, validateRetranslation } from './cte-translation.mjs';
+
+// 生产域名同时提供 IPv4/IPv6；当前执行环境的 IPv6 路由不可用时，
+// 优先 IPv4 可避免 Undici 在建立连接阶段因错误地址触发超时。
+setDefaultResultOrder('ipv4first');
 
 // 只输出本地白名单中的常量，不回显服务端任意文本、堆栈或 data 附加字段。
 const safeErrorReasons = new Map([
@@ -9,6 +14,7 @@ const safeErrorReasons = new Map([
     '任务已完成或不是等待翻译/翻译中状态。',
     '任务翻译员与预期账号不符；不能代替其他翻译员写入。',
     '只允许明确使用经典编辑器的任务；不自动迁移 ATE。',
+    '任务编辑器证据不符合本地 CTE 条件；请先运行 job-editor-diagnose，不自动迁移 ATE。',
     '已有译文状态或权限不允许此操作。',
     '中文草稿语言关联不一致。',
     'WPML 任务结构或文章关联不兼容。',
@@ -193,10 +199,31 @@ function dispatchResult(data, sourceId, written = false) {
   return result;
 }
 
+function editorDiagnostics(data, sourceId) {
+  const fail = () => { throw new Error('编辑器诊断响应不兼容；详情已隐藏，未写入。'); };
+  if (!data || data.kind !== 'cte-editor-diagnostics' || data.source_id !== sourceId || !Number.isSafeInteger(data.job_id) || data.job_id < 1) fail();
+  const source = data.editor;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) fail();
+  const editor = {};
+  for (const key of ['recorded_editor', 'effective_editor', 'job_editor']) {
+    if (!['wpml', 'ate', 'none', 'wp', 'unknown'].includes(source[key])) fail();
+    editor[key] = source[key];
+  }
+  for (const [key, allowed] of [['post_policy', ['cte', 'ate', 'wp', 'unknown']], ['legacy_policy', ['wpml', 'ate', 'unknown']]]) {
+    if (!allowed.includes(source[key])) fail();
+    editor[key] = source[key];
+  }
+  if (![true, false, null].includes(source.ate_account_usable) || typeof source.local_manual !== 'boolean' || typeof source.accepted !== 'boolean'
+    || !['unverified-editor', 'nonlocal-or-automatic', 'ate', 'explicit-cte', 'unbound-cte-policy', 'unsupported-unbound'].includes(source.reason)
+    || source.accepted !== ['explicit-cte', 'unbound-cte-policy'].includes(source.reason)) fail();
+  for (const key of ['ate_account_usable', 'local_manual', 'accepted', 'reason']) editor[key] = source[key];
+  return { kind: 'cte-editor-diagnostics', source_id: sourceId, job_id: data.job_id, editor };
+}
+
 export async function main(args = process.argv.slice(2), env = process.env) {
   const [command, ...rest] = args;
   if (command === 'help' || !command) {
-    return '用法：config | job-config | job-dispatch <英文文章ID> [--resend-completed] [--write] | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-diagnose <英文文章ID> | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
+    return '用法：config | job-config | job-editor-diagnose <英文文章ID> | job-dispatch <英文文章ID> [--resend-completed] [--write] | job-prepare <英文文章ID> [--recreate-cancelled] [--write] | job-export <英文文章ID> <新JSON路径> | job-validate <任务JSON路径> | job-save <任务JSON路径> --write | job-retranslate-diagnose <英文文章ID> | job-retranslate-export <英文文章ID> <新JSON路径> | job-retranslate-validate <重译JSON路径> | job-retranslate-save <重译JSON路径> --discard-existing --write | export posts|categories <原文ID> <新JSON路径> | validate <JSON路径> | save <JSON路径> --write';
   }
   if (command === 'job-retranslate-validate' || command === 'job-retranslate-save') {
     const saving = command === 'job-retranslate-save';
@@ -223,6 +250,10 @@ export async function main(args = process.argv.slice(2), env = process.env) {
     return JSON.stringify(result, null, 2);
   }
   const config = configuration(env);
+  if (command === 'job-editor-diagnose') {
+    if (rest.length !== 1 || !/^[1-9]\d*$/.test(rest[0]) || !Number.isSafeInteger(Number(rest[0]))) throw new Error('用法：job-editor-diagnose <英文文章ID>；仅支持只读诊断，不接受写入参数。');
+    return JSON.stringify(editorDiagnostics(await request(config, `cte/editor/diagnostics/posts/${rest[0]}`), Number(rest[0])), null, 2);
+  }
   if (command === 'job-dispatch') {
     const flags = rest.slice(1);
     if (!/^[1-9]\d*$/.test(rest[0] || '') || !Number.isSafeInteger(Number(rest[0])) || new Set(flags).size !== flags.length || flags.some(flag => !['--write', '--resend-completed'].includes(flag))) throw new Error('用法：job-dispatch <英文文章ID> [--resend-completed] [--write]；默认只读。');

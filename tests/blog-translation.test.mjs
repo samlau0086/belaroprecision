@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { getDefaultResultOrder } from 'node:dns';
 import { configuration, request, validatePackage, main } from '../scripts/blog-translation.mjs';
 
 const env = { WP_TRANSLATION_URL: 'https://cms.example.com/sub/', WP_TRANSLATION_USER: 'translator', WP_TRANSLATION_APP_PASSWORD: 'test-only-password' };
@@ -13,6 +14,10 @@ const bundle = () => ({
   source_version: 'a'.repeat(64), target_version: 'b'.repeat(64),
   fields: [{ id: 'post/title', source: 'CNC ±0.01 mm', format: 'text' }],
   translations: { 'post/title': '数控加工 ±0.01 mm' },
+});
+
+test('翻译 CLI 优先使用 IPv4 解析结果', () => {
+  assert.equal(getDefaultResultOrder(), 'ipv4first');
 });
 
 test('配置要求 HTTPS、完整凭证并保留 WordPress 子目录', () => {

@@ -228,6 +228,26 @@ Agent 先检查真实文件的版本、源和目标语言、任务标识、字�
 
 2026 年 11 月 29 日兼容修复：文章 56 的任务显示 `In progress (sam)`，旧接口因状态检查返回 409。新版允许上述空白翻译中任务，但仍需通过账号、字段、草稿及版本检查。将更新后的 `wordpress/mu-plugins/belaro-agent-cte.php` 重新上传至服务器 `wp-content/mu-plugins/belaro-agent-cte.php`；仅更新本地 Node 脚本不会修复线上检查。无需清空、删除或重建任务；部署后重新读取新包，不能重试旧版本写入。
 
+### 只读编辑器证据诊断
+
+全局选择 CTE 不代表每个历史任务的编辑器记录也已变为 CTE。WPML 5.4.1 的 `get_current_editor()` 读取任务记录，`get()` 还会应用历史任务编辑器策略；显式 `none` 表示未绑定，不能把缺失值、异常或未知编辑器当成 `none`。
+
+更新测试站同名 `belaro-agent-cte.php` 和本地 CLI 后，可只读执行：
+
+```powershell
+node --env-file=.env.translation scripts/blog-translation.mjs job-editor-diagnose 54
+```
+
+新增 GET `/wp-json/belaro/v1/translations/cte/editor/diagnostics/posts/<ID>` 沿用 HTTPS、专用权限、原文编辑权限、语言、任务状态及当前翻译员检查。不创建任务、不调用编辑器 `set()`、不生成锁、不返回正文、译文、凭证或原始异常。为便于定位，诊断不要求译文为空或目标是草稿；这不代表允许导出或保存。CLI 只输出文章/任务 ID 及枚举证据，额外响应字段被丢弃；不接受 `--write`，失败不重试。
+
+`editor` 字段包含 `recorded_editor`（任务原始记录）、`effective_editor`（策略处理值）、`job_editor`（任务对象值）、`post_policy`（文章策略）、`legacy_policy`（历史任务策略）、`ate_account_usable`、`local_manual`、`accepted` 和 `reason`。未知或不可读证据显示 `unknown` / `null`。原因说明：
+
+- `explicit-cte`：三个编辑器值均为 `wpml`，且本地手动、无 ATE/自动任务标记。
+- `unbound-cte-policy`：三个值均严格为 `none`，仅限 WPML **5.4.1**、文章有效策略 `cte`、历史策略 `wpml`、ATE 账号严格不可用，且满足相同本地手动条件。只允许继续原有空任务核查，不迁移或绑定编辑器。
+- `ate`、`nonlocal-or-automatic`、`unsupported-unbound`、`unverified-editor`：证据不满足要求，停止；不能通过删除检查或修改任务记录绕过。
+
+编辑器证据纳入任务版本摘要，导出后证据变化需重新读取，旧译文包不得重试。人工内容、字段进度、账号、草稿与并发保护保留；独立重译仍要求显式 `wpml`，不放宽为 `none`。此次是本地适配和替身测试，尚未部署，文章 54 的实际原因未确认；新兼容分支需先完成测试站真实导出、保存和 CTE 回读验收。仅更新本地脚本不会改变服务器检查，无需清空或重建任务。
+
 ### 部署与首次联调
 
 1. 保留 `belaro-agent-translation.php`，额外把 `wordpress/mu-plugins/belaro-agent-cte.php` 放到测试站 `wp-content/mu-plugins/` 顶层。不要覆盖其他插件，不随 Astro 发布自动部署。
@@ -272,7 +292,7 @@ CTE 内容覆盖范围取决于真实任务：只翻译任务实际包含的字�
 
 ### 错误与并发处理
 
-CLI 网络错误诊断（2026 年 11 月 30 日）：在发送请求/等待响应头、读取响应体两个阶段分别捕获传输异常，只输出固定分类和精确白名单代码。例如 `UND_ERR_CONNECT_TIMEOUT` 为连接超时，`ENOTFOUND` / `EAI_AGAIN` 为 DNS 问题，`ECONNREFUSED` 为连接拒绝，`ECONNRESET` / `UND_ERR_SOCKET` 为连接中断；常见 TLS 证书错误单独分类，`TimeoutError` / `AbortError` 分别提示请求超时/中止。未知异常隐藏详情，不输出原始 message、cause、堆栈、地址或认证信息。无效 JSON 仍走原有 HTTP 安全诊断，不与响应体连接中断混淆。
+CLI 网络错误诊断（2026 年 11 月 30 日）：在发送请求/等待响应头、读取响应体两个阶段分别捕获传输异常，只输出固定分类和精确白名单代码。例如 `UND_ERR_CONNECT_TIMEOUT` 为连接超时，`ENOTFOUND` / `EAI_AGAIN` 为 DNS 问题，`ECONNREFUSED` 为连接拒绝，`ECONNRESET` / `UND_ERR_SOCKET` 为连接中断；常见 TLS 证书错误单独分类，`TimeoutError` / `AbortError` 分别提示请求超时/中止。未知异常隐藏详情，不输出原始 message、cause、堆栈、地址或认证信息。无效 JSON 仍走原有 HTTP 安全诊断，不与响应体连接中断混淆。CLI 启动时将 Node 地址解析顺序设为 `ipv4first`，适配生产域名 IPv6 路由不可用但 IPv4 正常的环境；不改变请求次数、写入保护或服务端配置。
 
 无需新增参数、依赖、环境变量或上传 MU 插件。保持 30 秒请求时限、禁止重定向和单次请求，CLI 失败退出码为 `1`。这些分类只能提供排查方向，不能证明服务器未接收或未写入，也不能单凭错误确定 Cloudflare、代理或源站责任。失败后先核对 CTE、任务、草稿和对应时段日志，再由人工明确决定是否重新发送；不要为获取错误分类而直接重放旧写入。未匹配到 access.log 记录也不代表所有代理层均未收到请求。
 

@@ -35,8 +35,12 @@ class SitePressStub {
     public function get_active_languages() { return ['en-us' => [], 'zh-cn' => []]; }
     public function get_locale($code) { return $code === 'zh-cn' ? 'zh_CN' : 'en_US'; }
 }
-class EditorsStub { public function get($id) { return $GLOBALS['s']['editor']; } }
-function wpml_tm_load_old_jobs_editor() { return new EditorsStub(); }
+class EditorsStub {
+    public function get($id) { return $GLOBALS['s']['editor']; }
+    public function get_current_editor($id) { return $GLOBALS['s']['recorded_editor'] ?? $GLOBALS['s']['editor']; }
+    public function editorForTranslationsPreviouslyCreatedUsingCTE() { return $GLOBALS['s']['legacy'] ?? 'wpml'; }
+}
+function wpml_tm_load_old_jobs_editor() { return !empty($GLOBALS['s']['missing_editor_api']) ? new stdClass() : new EditorsStub(); }
 function apply_filters($hook, $value, ...$args) {
     $s = $GLOBALS['s'];
     if ($hook === 'wpml_default_language') return 'en-us';
@@ -79,7 +83,7 @@ function reset_state() {
         'missing' => [], 'denied' => [], 'logged' => true, 'ssl' => true, 'job_id' => 8, 'editor' => 'wpml', 'locks' => [], 'meta' => [], 'writes' => 0, 'drop_write' => false,
         'posts' => [51 => (object) ['ID' => 51, 'post_type' => 'post', 'post_status' => 'publish', 'post_title' => 'CNC'], 107 => (object) ['ID' => 107, 'post_type' => 'post', 'post_status' => 'draft']],
         'languages' => [51 => (object) ['trid' => 50, 'language_code' => 'en-us', 'source_language_code' => null], 107 => (object) ['trid' => 50, 'language_code' => 'zh-cn']],
-        'job' => (object) ['job_id' => 8, 'original_doc_id' => 51, 'source_language_code' => 'en-us', 'language_code' => 'zh-cn', 'status' => 1, 'completed' => 0, 'translator_id' => 7, 'rid' => 12, 'elements' => [
+        'job' => (object) ['job_id' => 8, 'editor' => 'wpml', 'translation_service' => 'local', 'original_doc_id' => 51, 'source_language_code' => 'en-us', 'language_code' => 'zh-cn', 'status' => 1, 'completed' => 0, 'translator_id' => 7, 'rid' => 12, 'elements' => [
             (object) ['tid' => 11, 'field_type' => 'title', 'field_format' => 'base64', 'field_data' => base64_encode('CNC 5 axis'), 'field_data_translated' => '', 'field_finished' => 0],
             (object) ['tid' => 12, 'field_type' => 'link', 'field_format' => 'base64', 'field_data' => base64_encode('/contact/'), 'field_data_translated' => '', 'field_finished' => 0],
         ]],

@@ -33,8 +33,8 @@ function require_ready()
     \Belaro\Translation\check(defined('ICL_TM_WAITING_FOR_TRANSLATOR') && defined('ICL_TM_IN_PROGRESS'), '无法确认当前 WPML 任务状态。', 503);
 }
 
-/** 不猜测任务、不创建任务、不切换编辑器，只接受已分配给当前翻译员的本地 CTE 任务。 */
-function snapshot($post_id, $allow_filled = false, $expected_translator = null, $allow_published = false)
+/** 共用只读身份核查，编辑器诊断也不能读取他人的任务。 */
+function task_context($post_id, $expected_translator = null)
 {
     require_ready();
     $config = \Belaro\Translation\languages();
@@ -55,8 +55,61 @@ function snapshot($post_id, $allow_filled = false, $expected_translator = null, 
     // 准备接口仅以固定 translator 核查空任务；翻译读写入口始终使用当前接口账号。
     $translator_id = $expected_translator === null ? get_current_user_id() : $expected_translator;
     \Belaro\Translation\check((int) ($job->translator_id ?? 0) === $translator_id && $translator_id > 0, '任务翻译员与预期账号不符；不能代替其他翻译员写入。', 403);
-    $editors = wpml_tm_load_old_jobs_editor();
-    \Belaro\Translation\check(is_object($editors) && is_callable([$editors, 'get']) && $editors->get($job_id) === 'wpml', '只允许明确使用经典编辑器的任务；不自动迁移 ATE。', 409);
+    return compact('config', 'post', 'language', 'job_id', 'job');
+}
+
+/** 不调用 set；区分任务实际记录与旧任务策略，未知值不返回给客户端。 */
+function editor_evidence($post_id, $job)
+{
+    $known = static function ($value, $allowed) { return in_array($value, $allowed, true) ? $value : 'unknown'; };
+    $read = static function ($callback) { try { return $callback(); } catch (\Throwable $error) { return null; } };
+    $editors = $read(static function () { return wpml_tm_load_old_jobs_editor(); });
+    $get = static function ($method) use ($editors, $job, $read) {
+        return is_object($editors) && is_callable([$editors, $method])
+            ? $read(static function () use ($editors, $method, $job) { return $editors->$method((int) $job->job_id); }) : null;
+    };
+    $recorded = $known($get('get_current_editor'), ['wpml', 'ate', 'none', 'wp']);
+    $effective = $known($get('get'), ['wpml', 'ate', 'none', 'wp']);
+    $job_editor = $known($job->editor ?? null, ['wpml', 'ate', 'none', 'wp']);
+    $policy = is_callable(['WPML\\TranslationPolicy\\Policy\\Policy', 'editor'])
+        ? $read(static function () use ($post_id) { return \WPML\TranslationPolicy\Policy\Policy::editor($post_id); }) : null;
+    $legacy = is_object($editors) && is_callable([$editors, 'editorForTranslationsPreviouslyCreatedUsingCTE'])
+        ? $read(static function () use ($editors) { return $editors->editorForTranslationsPreviouslyCreatedUsingCTE(); }) : null;
+    $ate = is_callable(['WPML_TM_ATE_Status', 'is_account_usable'])
+        ? $read(static function () { return \WPML_TM_ATE_Status::is_account_usable(); }) : null;
+    $manual = ($job->translation_service ?? null) === 'local' && empty($job->automatic)
+        && empty($job->created_by_translate_everything) && empty($job->ate_job_id) && empty($job->editor_job_id);
+    $reason = 'unverified-editor';
+    if (!$manual) $reason = 'nonlocal-or-automatic';
+    elseif (in_array('ate', [$recorded, $effective, $job_editor], true)) $reason = 'ate';
+    elseif ($recorded === 'wpml' && $effective === 'wpml' && $job_editor === 'wpml') $reason = 'explicit-cte';
+    elseif ($recorded === 'none' && $effective === 'none' && $job_editor === 'none') {
+        // 只接受已核对版本、文章级 CTE 策略和不可用的 ATE 账号；不迁移或绑定编辑器。
+        $reason = defined('ICL_SITEPRESS_VERSION') && ICL_SITEPRESS_VERSION === '5.4.1'
+            && $policy === 'cte' && $legacy === 'wpml' && $ate === false ? 'unbound-cte-policy' : 'unsupported-unbound';
+    }
+    return [
+        'recorded_editor' => $recorded, 'effective_editor' => $effective, 'job_editor' => $job_editor,
+        'post_policy' => $known($policy, ['cte', 'ate', 'wp']), 'legacy_policy' => $known($legacy, ['wpml', 'ate']),
+        'ate_account_usable' => is_bool($ate) ? $ate : null, 'local_manual' => $manual,
+        'accepted' => in_array($reason, ['explicit-cte', 'unbound-cte-policy'], true), 'reason' => $reason,
+    ];
+}
+
+/** 诊断仅返回编辑器证据，不返回内容、不生成锁、不改变任务。 */
+function editor_diagnostics($post_id)
+{
+    $context = task_context($post_id);
+    return ['kind' => 'cte-editor-diagnostics', 'source_id' => $post_id, 'job_id' => $context['job_id'],
+        'editor' => editor_evidence($post_id, $context['job'])];
+}
+
+/** 不创建任务、不切换编辑器，只接受已分配给当前翻译员的本地 CTE 任务。 */
+function snapshot($post_id, $allow_filled = false, $expected_translator = null, $allow_published = false)
+{
+    ['config' => $config, 'post' => $post, 'language' => $language, 'job_id' => $job_id, 'job' => $job] = task_context($post_id, $expected_translator);
+    $editor = editor_evidence($post_id, $job);
+    \Belaro\Translation\check($editor['accepted'], '任务编辑器证据不符合本地 CTE 条件；请先运行 job-editor-diagnose，不自动迁移 ATE。', 409);
     $target_id = (int) apply_filters('wpml_object_id', $post_id, 'post', false, $config['target']);
     $target = $target_id ? get_post($target_id) : null;
     $target_statuses = $allow_published ? ['draft', 'publish'] : ['draft'];
@@ -78,7 +131,7 @@ function snapshot($post_id, $allow_filled = false, $expected_translator = null, 
         \Belaro\Translation\check($allow_filled || ($element->field_data_translated === '' && (int) $element->field_finished === 0), '任务已有译文或人工进度，禁止覆盖。', 409);
         $fields[$id] = ['id' => $id, 'tid' => (int) $element->tid, 'source' => $source, 'format' => $element->field_format];
     }
-    $version = \Belaro\Translation\digest([$config, (array) $post, $target ? (array) $target : null, get_post_meta($post_id), $target_id ? get_post_meta($target_id) : [], $job]);
+    $version = \Belaro\Translation\digest([$config, (array) $post, $target ? (array) $target : null, get_post_meta($post_id), $target_id ? get_post_meta($target_id) : [], $job, $editor]);
     return ['kind' => 'cte-job', 'source_id' => $post_id, 'target_id' => $target_id, 'job_id' => $job_id, 'rid' => (int) ($job->rid ?? 0), 'languages' => $config, 'version' => $version, 'fields' => array_values($fields)];
 }
 
@@ -149,6 +202,11 @@ add_action('rest_api_init', static function () {
     register_rest_route('belaro/v1', '/translations/cte/config', [
         'methods' => 'GET', 'permission_callback' => $permission, 'callback' => static function () {
             return \Belaro\Translation\response(static function () { return configuration(); });
+        },
+    ]);
+    register_rest_route('belaro/v1', '/translations/cte/editor/diagnostics/posts/(?P<id>[1-9][0-9]*)', [
+        'methods' => 'GET', 'permission_callback' => $permission, 'callback' => static function ($request) {
+            return \Belaro\Translation\response(static function () use ($request) { return editor_diagnostics((int) $request['id']); });
         },
     ]);
     register_rest_route('belaro/v1', '/translations/cte/posts/(?P<id>[1-9][0-9]*)', [

@@ -101,6 +101,45 @@ test('兼容性配置只读请求，无写入', async () => {
 });
 
 const php = process.env.PHP_BINARY || 'php';
+test('编辑器诊断仅 GET，过滤附加信息，拒绝非法参数、异常响应且失败不重试', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  const diagnostic = () => ({ kind: 'cte-editor-diagnostics', source_id: 51, job_id: 8, secret: '隐藏', editor: {
+    recorded_editor: 'wpml', effective_editor: 'wpml', job_editor: 'wpml', post_policy: 'cte', legacy_policy: 'wpml',
+    ate_account_usable: false, local_manual: true, accepted: true, reason: 'explicit-cte', secret: '隐藏',
+  } });
+  try {
+    globalThis.fetch = async (url, options) => {
+      calls++;
+      assert.match(url.href, /\/cte\/editor\/diagnostics\/posts\/51$/);
+      assert.equal(options.method, 'GET'); assert.equal(options.body, undefined);
+      return { ok: true, json: async () => diagnostic() };
+    };
+    const result = await main(['job-editor-diagnose', '51'], env);
+    assert.doesNotMatch(result, /secret|隐藏/);
+    assert.equal(calls, 1);
+    for (const args of [[], ['0'], ['-1'], ['1.5'], ['9007199254740992'], ['51', '--write']]) await assert.rejects(main(['job-editor-diagnose', ...args], env), /用法/);
+    assert.equal(calls, 1);
+    for (const mutate of [d => { d.source_id = 52; }, d => { d.job_id = 0; }, d => { d.editor.reason = '秘密'; }, d => { d.editor.recorded_editor = '秘密'; }, d => { d.editor.accepted = false; }, d => { d.editor.ate_account_usable = 'false'; }]) {
+      const bad = diagnostic(); mutate(bad);
+      globalThis.fetch = async () => ({ ok: true, json: async () => bad });
+      await assert.rejects(main(['job-editor-diagnose', '51'], env), /响应不兼容/);
+    }
+    calls = 0;
+    globalThis.fetch = async () => { calls++; return { ok: false, status: 409, json: async () => ({ message: '秘密' }) }; };
+    await assert.rejects(main(['job-editor-diagnose', '51'], env), /HTTP 409/);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test('编辑器证据与 none 兼容的 PHP 回归（替身）', { skip: spawnSync(php, ['-v']).error ? '未找到 PHP' : false }, () => {
+  for (const args of [[], ['--wrong-version']]) {
+    const result = spawnSync(php, ['tests/blog-cte-editor-plugin.test.php', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /全部通过/);
+  }
+});
+
 test('CTE PHP 权限、任务状态、版本与保存回读（替身）', { skip: spawnSync(php, ['-v']).error ? '未找到 PHP，请设置 PHP_BINARY' : false }, () => {
   const result = spawnSync(php, ['tests/blog-cte-plugin.test.php'], { encoding: 'utf8' });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);

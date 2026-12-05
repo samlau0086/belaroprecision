@@ -46,7 +46,7 @@ class EditorsStub {
     public function get($id) { return $GLOBALS['s']['editor']; }
     public function get_current_editor($id) { return $GLOBALS['s']['editor']; }
     public function editorForTranslationsPreviouslyCreatedUsingCTE() { return $GLOBALS['s']['old_editor']; }
-    public function set($id, $editor) { expect($id === 18 && $editor === 'wpml'); $GLOBALS['s']['editor_writes']++; if (!$GLOBALS['s']['drop_editor']) $GLOBALS['s']['editor'] = $editor; }
+    public function set($id, $editor) { expect($id === 18 && $editor === 'wpml'); $GLOBALS['s']['editor_writes']++; if (!$GLOBALS['s']['drop_editor']) { $GLOBALS['s']['editor'] = $editor; $GLOBALS['s']['job']->editor = $editor; } }
 }
 class FactoryStub {
     public function get_translation_job($id, $all = false, $revisions = 0) {
