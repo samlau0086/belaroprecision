@@ -5,6 +5,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import Header from './Header.astro';
 import Footer from './Footer.astro';
 import BlogContentBlocks from './BlogContentBlocks.astro';
+import BlogTableOfContents from './BlogTableOfContents.astro';
 import { gravityForms } from '../config';
 import { articleBreadcrumbCategory, articlePath, categoryPath, plainText } from '../lib/blog.mjs';
 import { sanitizeBlogHtml } from '../lib/blog-html.mjs';
@@ -39,10 +40,12 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
         </div>
       </header>
       <div class="article-shell article-body">
-        <img class="article-featured" data-article-image src={imageUrl} alt={image?.altText || ''} hidden={!imageUrl} />
-        <div class="article-content" data-article-content>
-          {Array.isArray(blocks) && blocks.length > 0 ? <BlogContentBlocks blocks={blocks} locale={locale} /> : <div set:html={post ? sanitizeBlogHtml(post.content) : ''} />}
-        </div>
+        <BlogTableOfContents locale={locale}>
+          <img class="article-featured" data-article-image src={imageUrl} alt={image?.altText || ''} hidden={!imageUrl} />
+          <div class="article-content" data-article-content>
+            {Array.isArray(blocks) && blocks.length > 0 ? <BlogContentBlocks blocks={blocks} locale={locale} /> : <div set:html={post ? sanitizeBlogHtml(post.content) : ''} />}
+          </div>
+        </BlogTableOfContents>
       </div>
     </article>
     <div class="article-shell">
@@ -79,6 +82,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
 
 <script>
   import { formatBlogChecklists } from '../lib/blog-checklist.mjs';
+  import { refreshArticleToc } from '../lib/blog-toc.mjs';
   import { blogCopy, htmlLanguage, normalizeBlogSlug } from '../lib/blog-i18n.mjs';
   import { articleBreadcrumbCategory, articlePath, categoryPath, attachCommentVotes, buildCommentTree, fetchBlogPost, fetchBlogPostById, fetchBlogVotes, plainText, submitBlogComment, voteBlogComment } from '../lib/blog.mjs';
 
@@ -339,6 +343,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
               image.hidden = false;
             }
             appendSafeHtml(articleElement.querySelector('[data-article-content]'), post.content);
+            refreshArticleToc(articleElement);
             document.title = `${title} | Belaro Precision`;
             const description = plainText(post.excerpt).slice(0, 160);
             if (description) document.querySelector('meta[name="description"]')?.setAttribute('content', description);

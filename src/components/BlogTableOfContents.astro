@@ -1,0 +1,50 @@
+---
+import { parseHTML } from 'linkedom';
+import { collectArticleHeadings } from '../lib/blog-toc.mjs';
+
+const { locale = 'en-us' } = Astro.props;
+const label = locale === 'zh-cn' ? '文章目录' : 'Table of contents';
+// 在完整模块渲染后提取标题，兼容 ACF 模块与旧文章，保留原有作用域属性。
+const html = await Astro.slots.render('default');
+const { document } = parseHTML('<html><body></body></html>');
+document.body.innerHTML = html;
+const content = document.querySelector('[data-article-content]');
+const entries = content ? collectArticleHeadings(content) : [];
+---
+
+<div class="article-toc" data-article-toc hidden={!entries.length}>
+  <details>
+    <summary>{label}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg></summary>
+    <nav aria-label={label} data-toc-full>
+      <ol>{entries.map(entry => <li data-level={entry.level}><a href={`#${encodeURIComponent(entry.id)}`}>{entry.text}</a></li>)}</ol>
+    </nav>
+  </details>
+  <nav class:list={['article-toc-preview', { 'has-more': entries.length > 3 }]} aria-label={label} data-toc-preview>
+    <ol>{entries.slice(0, 3).map(entry => <li data-level={entry.level}><a href={`#${encodeURIComponent(entry.id)}`}>{entry.text}</a></li>)}</ol>
+  </nav>
+</div>
+<Fragment set:html={document.body.innerHTML} />
+
+<style>
+  .article-toc { margin: 0 0 2.5rem; padding: 2rem 2.5rem; background: #f4f6f8; color: #26384a; font-size: 16px; }
+  .article-toc[hidden] { display: none; }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: fit-content; max-width: 100%; min-height: 44px; padding: .6rem 1.25rem; border: 2px solid #536273; border-radius: 3px; font-weight: 500; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover { color: #a95412; border-color: #a95412; }
+  summary:focus-visible, .article-toc :global(a:focus-visible) { outline: 3px solid #f2a34a; outline-offset: 4px; }
+  summary svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  details[open] summary svg { transform: rotate(180deg); }
+  details[open] + .article-toc-preview { display: none; }
+  .article-toc-preview.has-more { mask-image: linear-gradient(to bottom, #000 40%, transparent 100%); }
+  nav { margin-top: 1.5rem; }
+  ol { margin: 0; padding-left: 1.5rem; }
+  .article-toc :global(li) { padding: .2rem 0 .2rem .2rem; line-height: 1.65; overflow-wrap: anywhere; }
+  .article-toc :global(li[data-level="3"]) { margin-left: 1.25rem; }
+  .article-toc :global(a) { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+  .article-toc :global(a:hover) { color: #a95412; }
+  @media (max-width: 620px) {
+    .article-toc { padding: 1.25rem; margin-bottom: 2rem; }
+    summary { padding-inline: 1rem; }
+    .article-toc :global(li[data-level="3"]) { margin-left: .75rem; }
+  }
+</style>

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { extname } from 'node:path';
 import { articleContentFields } from '../src/lib/blog.mjs';
+import { parseHTML } from 'linkedom';
 
 async function assertMinimumFontSize(page) {
   const violations = await page.locator('body *').evaluateAll(elements => elements.flatMap(element => {
@@ -169,7 +170,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     translations: [{ databaseId: 1 }],
     categories: { nodes: [{ databaseId: 103, slug: encodeURIComponent('工程技术'), name: '工程技术',
       language: { code: 'zh-cn' }, translations: [{ databaseId: 3 }] }] },
-    articleContent: { contentBlocks: [{ __typename: type('RichText'), content: '<p>中文模块正文</p><script>bad()</script>' }] },
+    articleContent: { contentBlocks: [{ __typename: type('RichText'), content: '<h2>加工准备</h2><h3>图纸检查</h3><p>中文模块正文</p><script>bad()</script>' }] },
   }];
   posts.push({ ...posts[1], databaseId: 51, slug: '3-axis-vs-32-vs-5-axis-cnc-machining', title: 'CNC guide',
     categories: { nodes: [] }, translations: [{ databaseId: 107 }] });
@@ -208,6 +209,22 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     assert.equal(discoveryCode, 0, discoveryLog);
     t.diagnostic(discoveryLog);
     const html = await readFile(join(output, 'post/acf-test/index.html'), 'utf8');
+    const articleDocument = parseHTML(html).document;
+    const toc = articleDocument.querySelector('[data-article-toc]');
+    const headings = [...articleDocument.querySelectorAll('[data-article-content] h2, [data-article-content] h3')];
+    assert.equal(toc.hasAttribute('hidden'), false);
+    assert.equal(toc.querySelectorAll('[data-toc-full] a').length, headings.length);
+    assert.equal(toc.querySelectorAll('[data-toc-preview] a').length, 3);
+    assert.ok(toc.compareDocumentPosition(articleDocument.querySelector('[data-article-content]')) & 4, '目录在正文之前');
+    [...toc.querySelectorAll('[data-toc-full] a')].forEach((link, index) => {
+      assert.equal(link.getAttribute('href'), `#${headings[index].id}`);
+      const headingText = [...headings[index].childNodes]
+        .map(node => node.nodeType === 1 ? ` ${node.textContent} ` : node.textContent)
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+      assert.equal(link.textContent, headingText);
+    });
     assert.match(html, /rel="canonical" href="https:\/\/belaroprecision.com\/post\/acf-test\/"/);
     assert.match(html, /href="\/category\/dfm-engineering\/"[^>]*>Category 1<\/a>/);
     for (const text of ['Rich content', 'Section heading', 'Machined part', 'Image caption', 'Media heading', 'Media content', 'A quotation', 'Author', 'Specifications', 'Material', 'Aluminum', 'Get a quote', 'Request quote']) assert.ok(html.includes(text), text);
@@ -230,6 +247,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     assert.doesNotMatch(html, /Legacy content|bad\(\)|javascript:alert|Bad link|Unsafe widget button|must-not-use|480px; color:red/);
     const legacy = await readFile(join(output, 'post/legacy-test/index.html'), 'utf8');
     assert.ok(legacy.includes('Old article content'));
+    assert.equal(parseHTML(legacy).document.querySelector('[data-article-toc]').hasAttribute('hidden'), true);
     const categoryHtml = await readFile(join(output, 'category/dfm-engineering/index.html'), 'utf8');
     assert.match(categoryHtml, /rel="canonical" href="https:\/\/belaroprecision.com\/category\/dfm-engineering\/"/);
     assert.match(categoryHtml, /ACF article/);
@@ -242,6 +260,7 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
     const chineseHtml = await readFile(join(output, chinesePath), 'utf8');
     assert.match(chineseHtml, /lang="zh-CN"/);
     assert.match(chineseHtml, /中文模块正文/);
+    assert.equal(parseHTML(chineseHtml).document.querySelector('[data-article-toc] summary').textContent, '文章目录');
     assert.match(chineseHtml, /href="\/post\/acf-test\/"[^>]*lang="en-US"/);
     assert.match(chineseHtml, /hreflang="en-US" href="https:\/\/belaroprecision.com\/post\/acf-test\/"/);
     assert.match(html, /hreflang="zh-CN"/);
@@ -290,6 +309,31 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       await page.goto(`${baseUrl}/post/acf-test/`);
       for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
+        const toc = page.locator('[data-article-toc]');
+        const details = toc.locator('details');
+        const summary = toc.locator('summary');
+        if (await details.evaluate(element => element.open)) await summary.click();
+        assert.equal(await toc.locator('[data-toc-full]').isVisible(), false);
+        assert.equal(await toc.locator('[data-toc-preview]').isVisible(), true);
+        const tocBounds = await toc.boundingBox();
+        const bodyBounds = await page.locator('.article-content').boundingBox();
+        assert.ok(Math.abs(tocBounds.x - bodyBounds.x) < 1);
+        assert.ok(Math.abs(tocBounds.width - bodyBounds.width) < 1);
+        await summary.click();
+        assert.equal(await toc.locator('[data-toc-full]').isVisible(), true);
+        assert.equal(await toc.locator('[data-toc-preview]').isVisible(), false);
+        await summary.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await toc.locator('[data-toc-full]').isVisible(), false);
+        await page.keyboard.press('Space');
+        const firstLink = toc.locator('[data-toc-full] a').first();
+        const anchor = await firstLink.getAttribute('href');
+        await firstLink.click();
+        await page.waitForFunction(hash => location.hash === hash, anchor);
+        await page.waitForFunction(id => {
+          const top = document.getElementById(id).getBoundingClientRect().top;
+          return top >= 70 && top < innerHeight;
+        }, anchor.slice(1));
         const items = page.locator('.blog-checklist-item');
         assert.equal(await items.count(), 3);
         assert.equal(await items.first().evaluate(element => getComputedStyle(element).listStyleType), 'none');
@@ -386,6 +430,12 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
       assert.equal(await noJsPage.locator('[data-blog-card]:visible h2').textContent(), 'ACF article');
       assert.equal(await noJsPage.locator('[data-blog-filters]').isVisible(), true);
       await noJsPage.goto(`${baseUrl}/post/acf-test/`);
+      const staticToc = noJsPage.locator('[data-article-toc]');
+      assert.equal(await staticToc.locator('[data-toc-full] a').count(), headings.length);
+      await staticToc.locator('summary').click();
+      assert.equal(await staticToc.locator('[data-toc-full]').isVisible(), true, '无 JavaScript 仍可展开');
+      await staticToc.locator('summary').click();
+      assert.equal(await staticToc.locator('[data-toc-full]').isVisible(), false);
       assert.equal(await noJsPage.locator('.blog-checklist-box').count(), 3, '清单状态不依赖 JavaScript');
       assert.equal(await noJsPage.locator('.blog-hero h2').count(), 8, 'Hero 不依赖 JavaScript 渲染');
       assert.equal(await noJsPage.locator('.fixed-background').first().evaluate(element => getComputedStyle(element, '::before').transform), 'matrix(1, 0, 0, 1, 0, 0)');

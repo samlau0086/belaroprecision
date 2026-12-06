@@ -409,6 +409,8 @@ Blog 在构建期按 WPML `en-us` / `zh-cn` 分别分页读取全部已发布文
 
 文章详情的面包屑按分类名称字母顺序选择首个分类并链接到其归档；首个分类为 Uncategorized 或无有效分类时，直接返回 Blog。
 
+文章详情在标题/日期区下方、特色图片及正文（含全宽 Hero）上方显示可折叠目录，使用浅灰面板、描边按钮和编号链接。构建时从实际渲染的正文及 ACF 模块中按顺序提取非空 H2/H3，H3 缩进，自动生成唯一锚点；没有标题时不显示目录，不收录文章总标题或评论区。目录默认收起并显示前三项预览，超过三项时底部渐隐；点击 `Table of contents`（中文为“文章目录”）展开全部，再次点击恢复预览。采用原生 `details/summary`，禁用 JavaScript 时仍可操作，锚点跳转沿用全站固定页头偏移。旧文章浏览器回退渲染复用相同提取规则。无需后台新字段、依赖或环境变量，文章修改后仍需重新构建发布。回归命令：`node --test tests/blog-toc.test.mjs tests/blog-acf.test.mjs`。
+
 Blog 正文及 ACF 富文本中的列表项可用 `[ ] 内容` 表示未勾选、`[x] 内容` 或 `[X] 内容` 表示已勾选，也支持 `☐`、`☑`、`☒` 前缀。标记与内容之间需有空白；构建期和旧文章浏览器回退渲染均自动转换为统一方框，隐藏对应列表项的圆点或编号，普通列表项保持原样。Agent Markdown 导出仍保留 `[ ]` / `[x]` 状态。状态仅用于静态展示，不支持点击、保存或修改 WordPress 内容；编辑后仍需重新构建部署。回归命令：`node --test tests/blog-checklist.test.mjs tests/blog.test.mjs tests/blog-acf.test.mjs`。
 
 文章详情在构建时读取 ACF PRO 的 `articleContent.contentBlocks`，通过 Astro 模块按顺序呈现富文本、标题、图片、图文组合、提示/引用、参数表和行动引导。字段组须启用 WPGraphQL for ACF 并公开 `articleContent`，Flexible Content 布局及字段名必须与 `src/lib/blog.mjs` 的查询匹配；参数表的参数值 GraphQL 字段为 `value`。后台字段变更需同步修改查询。没有内容模块的旧文章使用 WordPress `content`；有模块的文章不会拼接旧正文，未知布局构建时输出警告且不会自动显示。富文本仍执行 HTML 白名单清理，模块链接和图片地址限制为安全协议。静态文章正文以最近一次构建为准，浏览器读取评论时不会覆盖它；发布、更新或删除文章后仍需重新构建部署。
