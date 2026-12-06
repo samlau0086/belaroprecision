@@ -13,3 +13,6 @@ html{scroll-padding-top:calc(var(--header-height) + 16px)}
 .rfq-intro{top:calc(var(--header-height) + 30px)}
 @media(max-width:700px){:root{--header-height:72px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* PC 端内容容器最大 1600px，保留两侧边距和移动端原有宽度。 */
+@media(min-width:701px){.container{width:min(1600px,calc(100% - 48px))}}

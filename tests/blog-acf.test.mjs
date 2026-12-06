@@ -498,9 +498,9 @@ test('ACF 模块构建为静态页面，旧文章回退正文并清理不安全�
         assert.equal(wideBounds.height, 560);
         assert.equal(contentBounds.height, 320);
         assert.ok(Math.abs(contentBounds.width - articleBounds.width) < 1, `${width}px 正文宽度`);
-        assert.ok(wideBounds.width >= contentBounds.width, `${width}px 宽幅不窄于正文`);
-        if (width > 1208) assert.ok(wideBounds.width > contentBounds.width, `${width}px 宽幅超出正文`);
         const pageWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        assert.ok(Math.abs(wideBounds.width - Math.min(1440, pageWidth - 48)) < 1, `${width}px 显式 wide 模块保持 1440px 上限`);
+        assert.ok(Math.abs(contentBounds.width - Math.min(1600, pageWidth - 48)) < 1, `${width}px 正文保持 1600px 上限`);
         for (const fullWidth of [widgets.nth(5), widgets.nth(6), ...await page.locator('.article-image--full-width').all()]) {
           const bounds = await fullWidth.boundingBox();
           assert.ok(Math.abs(bounds.x) < 1 && Math.abs(bounds.width - pageWidth) < 1, `${width}px 全宽模块左右贴合页面，无横向溢出`);

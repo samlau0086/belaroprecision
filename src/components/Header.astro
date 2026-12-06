@@ -1,6 +1,8 @@
 ---
 import { materialLinks } from '../data/material-pages';
-const { quoteHref = '/contact/' } = Astro.props;
+const { quoteHref = '/contact/', alternates = [] } = Astro.props;
+const locale = Astro.url.pathname.startsWith('/zh-cn/') ? 'zh-cn' : 'en-us';
+const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-cn', label: '中文', flag: 'cn' }];
 ---
 <header class="site-header">
   <div class="container nav-wrap">
@@ -26,6 +28,15 @@ const { quoteHref = '/contact/' } = Astro.props;
       </div>
       <a href="/machined-parts/">Machined Parts</a><a href="/industries/">Industries</a><a href="/quality/">Quality</a><a href="/about/">About</a>
     </nav>
+    <details class="language-switcher">
+      <summary aria-label={locale === 'zh-cn' ? '选择语言' : 'Select language'}><span class:list={['fi', `fi-${locale === 'zh-cn' ? 'cn' : 'gb'}`]} aria-hidden="true"></span> {locale === 'zh-cn' ? '中文' : 'English'} <svg class="language-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></summary>
+      <div class="language-dropdown">
+        {languages.map(language => {
+          const target = alternates.find(item => item.locale === language.code);
+          return target ? <a href={target.href} lang={language.code === 'zh-cn' ? 'zh-CN' : 'en-US'} aria-current={locale === language.code ? 'page' : undefined}><span class:list={['fi', `fi-${language.flag}`]} aria-hidden="true"></span> {language.label} {locale === language.code && <span aria-hidden="true">✓</span>}</a> : <span class="language-unavailable" aria-disabled="true"><span class:list={['fi', `fi-${language.flag}`]} aria-hidden="true"></span> {language.label}{locale === language.code && <span aria-hidden="true">✓</span>}</span>;
+        })}
+      </div>
+    </details>
     <a class="button button-small button-orange nav-cta" href={quoteHref}>Request a Quote <span>↗</span></a>
     <button class="menu-toggle" type="button" data-menu-toggle aria-controls="mobile-navigation" aria-expanded="false" aria-label="Toggle navigation"><i></i><i></i><i></i></button>
   </div>
@@ -53,7 +64,48 @@ const { quoteHref = '/contact/' } = Astro.props;
   </nav>
 </header>
 
+<script>
+  document.querySelectorAll<HTMLDetailsElement>('.language-switcher').forEach(switcher => {
+    const trigger = switcher.querySelector('summary');
+    if (!trigger) return;
+    let hovering = false;
+    switcher.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'mouse') { hovering = true; switcher.open = true; }
+    });
+    switcher.addEventListener('pointerleave', event => {
+      if (event.pointerType === 'mouse') { hovering = false; switcher.open = false; }
+    });
+    trigger.addEventListener('click', event => {
+      if (hovering && event.detail > 0) event.preventDefault();
+    });
+    switcher.addEventListener('focusout', event => {
+      if (!hovering && !switcher.contains(event.relatedTarget as Node | null)) switcher.open = false;
+    });
+    switcher.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && switcher.open) {
+        event.preventDefault();
+        switcher.open = false;
+        trigger.focus();
+      }
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!switcher.contains(event.target as Node)) switcher.open = false;
+    });
+  });
+</script>
+
 <style>
+  .language-switcher{position:relative;flex:none;margin-right:16px;font-size:15px}
+  .language-switcher summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;white-space:nowrap}
+  .language-switcher summary::-webkit-details-marker{display:none}
+  .language-chevron{display:block;flex:none;width:10px;height:6px}
+  .language-dropdown{position:absolute;right:0;top:calc(100% + 12px);z-index:40;min-width:160px;padding:8px;background:#fff;border:1px solid var(--line);box-shadow:0 14px 30px rgba(16,31,53,.12)}
+  .language-dropdown::before{content:'';position:absolute;left:0;right:0;top:-12px;height:12px}
+  .language-dropdown a,.language-unavailable{display:flex;align-items:center;gap:10px;padding:10px;white-space:nowrap}
+  .language-dropdown a:hover,.language-dropdown a:focus-visible{background:var(--soft);color:var(--orange)}
+  .language-dropdown [aria-current=page]{color:var(--orange)}
+  .language-unavailable{opacity:.55;cursor:not-allowed}
+  @media(max-width:700px){.language-switcher{margin-left:auto;margin-right:8px}}
   .site-header{position:sticky;top:0;height:var(--header-height)}
   .nav-wrap{position:relative;z-index:2}
   /* 裁去原图上下留白，保留完整图案并放大设计细节。 */

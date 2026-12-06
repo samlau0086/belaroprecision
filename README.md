@@ -55,6 +55,8 @@
 
 ## 4. 已有页面与功能边界
 
+公共内容容器 `.container` 在 701px 及以上使用 `width: min(1600px, calc(100% - 48px))`，居中且保留两侧各 24px 边距；700px 及以下沿用 `min(100% - 36px, 560px)`。这里的 1600px 为宽度上限，不是强制最小宽度。Blog 英中列表、分类归档、详情正文与评论区也采用 1600px 内容上限，外层最大 1648px（含左右各 24px 内边距）；标题区与全宽 Hero 的内部容器同步对齐。Blog 移动端边距保持不变；ACF 显式选择的 `wide` 仍为最大 1440px，`full_width` 仍铺满页面。构建后回归检查：`node --test tests/content-width.test.mjs`。
+
 网站品牌名称统一使用 **Belaro Precision**，不得简称为 Belaro；全大写场景使用 **BELARO PRECISION**。该约定适用于页面正文、导航链接、栏目标题、SEO 描述、无障碍文案及装饰水印；页头和页脚可保留上下两行组成的完整品牌标志。域名、邮箱、资源路径、接口名称和已有浏览器存储键保持原值，不属于品牌展示简称。WordPress 文章内容由后台维护，发布时也应遵循此命名约定。构建后执行 `node --test tests/brand-name.test.mjs`，检查源码和所有 HTML 页面的品牌展示。
 
 页眉和页脚品牌图标统一使用 `public/belaroprecision-logo.webp`，桌面端以 80×56px、700px 及以下以 64×48px 显示；使用 `object-fit: cover` 等比放大并裁去原图上下留白，保留完整图案和右侧 BELARO / PRECISION 文字。页脚图标使用白底承托，以保持深色背景下的辨识度。
@@ -671,6 +673,8 @@ Industries 新增配图接入：用户 `webp/` 的 5 张图片复制到 `src/ass
 Production 新增配图接入：用户 `webp/` 的 3 张同名图片原样复制到 `src/assets/images/pages/production/`，分别用于生产模式的分隔批次、Review feasibility 的首件核对语境及 Manage repeats 的版本比对。图纸审查图放在 Share the requirement 步骤；保留现有 Hero、质量、包装及配套工艺图，共 8 个规划图位全部展示。桌面流程图文并排、手机上下排列，正文等比完整展示及懒加载；Services 与 Industries 共享同一批次源文件。需求及来源限制见 [Production 接入记录](docs/image-requirements/production.md#5-实际接入记录)。本轮 `npm run build` 和 Production 配图、Industries、Services 配图、跨页复用、来源标签共 5 项测试通过，桌面及手机截图已复核；未新增依赖或环境变量，未部署。
 
 Production 补图与布局调整（2026 年 11 月 24 日）：Approve the order、Part documentation、Quantity profile 复用现有图纸评审与分隔批次素材，实际展示增至 11 图，不新增图片文件。流程区采用桌面四列、中屏两列、手机单列，资料区采用桌面两列、手机单列；同排图片框对齐，原图等比完整显示。详见 [Production 补充接入记录](docs/image-requirements/production.md#5-实际接入记录)。
+
+页头已提供中英文下拉入口，Blog 列表、分类及文章仅在实际存在对应公开译文时提供切换链接；其他业务页面尚未完成中文版本，相应选项暂不可用。下拉支持鼠标、触屏和键盘，切换不会创建或发布后台译文。
 
 ### Blog 后台 Agent 翻译（2026 年 11 月 28 日）
 

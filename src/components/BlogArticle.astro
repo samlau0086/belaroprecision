@@ -21,7 +21,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
 ---
 
 <BaseLayout lang={htmlLanguage(locale)} alternates={alternates} title={`${title} | Belaro Precision`} canonical={post ? new URL(articlePath(post.slug, locale), Astro.site).href : undefined} description={post ? plainText(post.excerpt).slice(0, 160) : copy.description}>
-  <Header />
+  <Header alternates={alternates} />
   <main class="article-page" data-article-root data-locale={locale} data-post-id={post?.databaseId} data-endpoint={endpoint} data-prerendered={Boolean(post)} data-turnstile-sitekey={gravityForms.turnstileSiteKey}>
     <div class="article-shell">
       <p class="article-status" data-article-status role="status" aria-live="polite">{post ? '' : (locale === 'zh-cn' ? '正在加载文章…' : 'Loading article...')}</p>
@@ -410,7 +410,7 @@ const breadcrumbCategory = articleBreadcrumbCategory(post?.categories?.nodes);
 <style>
   /* 全宽模块以文章页面为参照，避免 100vw 将滚动条宽度计入而产生横向溢出。 */
   .article-page { container-type: inline-size; min-height: 70vh; background: #fff; padding-bottom: 5rem; }
-  .article-shell { max-width: 1208px; margin: 0 auto; padding-inline: 1.5rem; }
+  .article-shell { max-width: 1648px; margin: 0 auto; padding-inline: 1.5rem; }
   .article-body { padding-top: 2.5rem; }
   .article-status { min-height: 1.5rem; color: #536273; }
   .article-status:empty { display: none; }
