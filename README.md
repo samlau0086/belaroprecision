@@ -4,7 +4,17 @@
 
 面向工业 OEM 客户的响应式 B2B 网站，使用 Astro 和原生 CSS，包含企业展示页面和 RFQ（询价）表单。开发文档使用简体中文，网站业务页面提供英文与简体中文静态版本；Blog 使用 WPML 已发布的英中文章。
 
-网站采用静态输出；构建时生成 `/zh-cn/` 下的中文业务页面，使用维护的页面文案字典翻译可见文字与 SEO 文案，并对内部导航使用中文路径。脚本、样式、代码及表单提交值保持原值；Blog 正文仍只使用 WPML 已发布的中文译文，不以页面字典替代。构建时还通过 GraphQL 从独立 WordPress 服务生成 Blog 文章列表和详情页，浏览器读取公开评论和投票，并通过同一端点提交询价与评论。当前仓库不包含完整 WordPress 站点、数据库或后台管理系统，仅包含配套 MU 插件；Blog 投票插件会在 WordPress 数据库中创建独立评论投票表。制造、报价、检验和交付流程属于页面介绍内容，不代表本仓库实现了相应业务系统，也不构成对企业实际能力的验证。
+网站采用静态输出；构建时生成 `/zh-cn/` 下的中文业务页面。页面以英文原文作为 `src/data/site-zh-cn.generated.json` 的映射键，中文文案集中维护在该词典中；页面模板中的英文原文或现有语义键无需逐页维护第二套中文 JSON。中文页面开发模式通过词典映射显示，静态构建后也会对页面可见文案和常用属性执行同一映射。内部业务链接按当前语言增加 `/zh-cn/` 前缀。脚本、样式、代码及表单提交值保持稳定英文值；Blog 正文仍只使用 WPML 已发布的中文译文，不以本地页面词典替代。构建时还通过 GraphQL 从独立 WordPress 服务生成 Blog 文章列表和详情页，浏览器读取公开评论和投票，并通过同一端点提交询价与评论。当前仓库不包含完整 WordPress 站点、数据库或后台管理系统，仅包含配套 MU 插件；Blog 投票插件会在 WordPress 数据库中创建独立评论投票表。制造、报价、检验和交付流程属于页面介绍内容，不代表本仓库实现了相应业务系统，也不构成对企业实际能力的验证。
+
+### 全站中文与语言切换（2026-12-06）
+
+21 个业务与政策页的路由映射维护在 `src/lib/site-paths.mjs`，英文路径不变，中文使用 `/zh-cn/` 前缀，例如 `/zh-cn/about/`。`src/pages/zh-cn/index.astro` 与 `src/pages/zh-cn/[...path].astro` 复用对应英文页面模板，页面根据当前路径选择语言包。页头下拉菜单按当前页面在对应中英文版本之间切换，英文入口始终返回无语言前缀的英文地址，中文入口始终使用 `/zh-cn/`；下拉图标与文字在同一 flex 行内垂直居中。
+
+中文页的品牌首页、导航、页脚和正文业务链接保留中文前缀，并保留查询参数及锚点；不改写图片、CSS、字体、附件、外链或未知路由。语言菜单中的 English 入口始终指向英文版。页面的 `lang`、Canonical、hreflang 与 Open Graph locale 对应当前语言。表单选项的显示文案可翻译，但提交值保持原文；脚本及代码不做字符串替换。Blog 只本地化公共导航等界面，正文与其语言关联仍由 WPML 管理，不盲目生成文章的中文链接。第三方客服界面和脚本动态生成的提示不属于静态文案转换，需在各自组件中维护。
+
+中文文案统一在 `src/data/site-zh-cn.generated.json` 维护，键为完整英文原文，值为对应中文；已有模板的英文内容可由构建流程自动映射，新增页面不需要增加一组逐页中文文件。新增文案时按页面运行结果补齐英文原文映射，并注意句子变动会影响对应词条匹配；数字、材料型号、法定名称和表单提交值需单独审核，不能将自动翻译结果直接视为企业事实确认。`src/locales/en/` 是当前模板的英文基准文案数据，不再要求维护对应的中文目录。执行 `node --test tests/site-i18n.test.mjs` 验证开发模式、21 个中文业务路由、桌面/手机切换、静态构建、SEO、资源地址、博客正文保护及表单值；构建测试使用隔离的本地 GraphQL 模拟，不代表真实 WordPress 联调或生产部署。
+
+含 `<em>`、`<strong>` 等内联格式的标题/段落可用整句词典键，格式边界以 `[[em_0]]...[[/em_0]]` 保存；需要换行时使用 `[[br]]`。About 页的复合标题使用 `createPageI18n().formatted()` 一次匹配整句，再由模板输出普通文本、`<br>` 与 `<em>`，开发模式无需等待构建。
 
 本说明于 **2026 年 11 月 4 日**根据工作区代码和配置核查。原文中的历史联调记录保留于后文，并单独标注其验证边界。**2026 年 11 月 25 日**完成 Blog 静态 slug 详情页、构建期正文清理、列表骨架屏与评论投票降级处理，相关验证记录见第 10 节。
 
@@ -42,6 +52,8 @@
 │   ├── components/           # 页头、页脚、轮播、零件示意图及表单字段等
 │   ├── assets/images/        # 交由 Astro 构建优化的 WebP 摄影原图
 │   ├── data/                 # Machined Parts 分类、评审内容与 images.ts 图片映射
+│   ├── locales/              # en/ 与 zh-cn/ 页面级 JSON 语言包及 common.json
+│   ├── lib/page-i18n.ts      # 语言识别、语言包读取、插值与内部链接本地化
 │   ├── lib/                  # 国家数据、GraphQL 请求构造与结果解析
 │   └── styles/global.css     # 全局样式和响应式规则
 ├── tests/                    # 表单单元测试及浏览器测试
@@ -389,7 +401,7 @@ PUBLIC_GTM_ID=
 - `uploadsEnabled`：当前为 `true`；部署时须先安装 WPGraphQL Upload，并确认存在 `fileUploadValues` 输入。
 - `turnstileSiteKey`：来自 `PUBLIC_TURNSTILE_SITE_KEY`，只能使用公开 Site Key。
 
-Blog 在构建期按 WPML `en-us` / `zh-cn` 分别分页读取全部已发布文章，英中列表与分类隔离，不再截取前 12 篇。英文 `/blog/`、`/post/<slug>/`、`/category/<slug>/` 保持不变；中文使用 `/zh-cn/blog/`、`/zh-cn/post/<slug>/`、`/zh-cn/category/<slug>/`。列表、分类和正文均生成静态 HTML，语言切换按 WPML 关联 ID 指向实际生成的公开版本，缺译禁用，不回退英文。设置各语言 Canonical、hreflang、HTML lang 和 Open Graph locale，接入 Sitemap 与 Agent Markdown；空语言列表 noindex 且不加入 Sitemap。新增、修改、删除文章、分类或发布状态后必须重建发布；请求失败或返回语言/状态不符会停止构建。详细操作、范围和验收见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。这是 Blog 国际化，不包含全站导航与业务页面翻译。
+Blog 在构建期按 WPML `en-us` / `zh-cn` 分别分页读取全部已发布文章，英中列表与分类隔离，不再截取前 12 篇。英文 `/blog/`、`/post/<slug>/`、`/category/<slug>/` 保持不变；中文使用 `/zh-cn/blog/`、`/zh-cn/post/<slug>/`、`/zh-cn/category/<slug>/`。列表、分类和正文均生成静态 HTML，语言切换按 WPML 关联 ID 指向实际生成的公开版本，缺译禁用，不回退英文。设置各语言 Canonical、hreflang、HTML lang 和 Open Graph locale，接入 Sitemap 与 Agent Markdown；空语言列表 noindex 且不加入 Sitemap。新增、修改、删除文章、分类或发布状态后必须重建发布；请求失败或返回语言/状态不符会停止构建。详细操作、范围和验收见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。上述 WPML 内容流程仅针对 Blog；全站业务页面与公共导航的中文支持见第 1 节。
 
 中文文章的系统占位 slug（如 `translation-51-zh-cn`）在构建时按 WPML 关联 ID 使用对应已发布英文文章的可读 slug；人工设置的中文或自定义 slug 保持不变。旧技术地址在 Nginx 与 Pages 返回 301，保留查询参数，不加入 Sitemap 或 Markdown；WordPress 后台 slug 和 CTE 译文不改动。更新后需重新构建并部署，详见 [Blog 多语言前端指南](docs/BLOG-I18N.md#技术型-slug-的前端修复)。
 

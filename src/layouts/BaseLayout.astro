@@ -6,7 +6,9 @@ import BackToTop from '../components/BackToTop.astro';
 import WhatsAppFloat from '../components/WhatsAppFloat.astro';
 import LiveChat from '../components/LiveChat.astro';
 import AdAttribution from '../components/AdAttribution.astro';
-const { title = 'Precision CNC Machining for OEM Manufacturers', description = site.description, canonical, noindex = false, lang = 'en', alternates = [] } = Astro.props;
+import { siteAlternates } from '../lib/site-i18n';
+const businessAlternates = siteAlternates(Astro.url.pathname);
+const { title = 'Precision CNC Machining for OEM Manufacturers', description = site.description, canonical, noindex = false, lang = Astro.url.pathname.startsWith('/zh-cn/') ? 'zh-CN' : 'en', alternates = businessAlternates } = Astro.props;
 const pageTitle = title.includes('Belaro Precision') ? title : `${title} | Belaro Precision`;
 const canonicalUrl = canonical ?? new URL(Astro.url.pathname, site.domain).toString();
 ---

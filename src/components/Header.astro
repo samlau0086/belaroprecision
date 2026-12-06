@@ -1,34 +1,37 @@
 ---
-import { materialLinks } from '../data/material-pages';
+import { localizeMaterialLinks } from '../data/material-pages';
 import { siteAlternates } from '../lib/site-i18n';
+import { createPageI18n } from '../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'common');
+const materialLinks = localizeMaterialLinks(t);
 const { quoteHref = '/contact/', alternates = [] } = Astro.props;
-const locale = Astro.url.pathname.startsWith('/zh-cn/') ? 'zh-cn' : 'en-us';
+const locale = /^\/zh-cn(?:\/|$)/.test(Astro.url.pathname) ? 'zh-cn' : 'en-us';
 const resolvedAlternates = alternates.length ? alternates : siteAlternates(Astro.url.pathname);
 const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-cn', label: '中文', flag: 'cn' }];
 ---
 <header class="site-header">
   <div class="container nav-wrap">
-    <a class="brand" href="/" aria-label="Belaro Precision home"><img class="brand-logo" src="/belaroprecision-logo.webp" width="80" height="56" alt="" /><span class="brand-copy"><strong>BELARO</strong><small>PRECISION</small></span></a>
-    <nav class="desktop-nav" aria-label="Main navigation">
+    <a class="brand" href={pageHref('/')} aria-label={t('header.content.page.a.aria_label_1')}><img class="brand-logo" src="/belaroprecision-logo.webp" width="80" height="56" alt="" /><span class="brand-copy"><strong>{t('header.content.page.strong_1')}</strong><small>{t('header.content.page.small_1')}</small></span></a>
+    <nav class="desktop-nav" aria-label={t('header.content.page.nav.aria_label_1')}>
       <div class="nav-dropdown">
-        <a class="nav-dropdown-trigger" href="/services/" aria-haspopup="true">Capabilities <svg class="nav-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1h8L5 5Z" fill="currentColor" stroke="none" /></svg></a>
-        <div class="nav-dropdown-menu" aria-label="Capabilities submenu">
-          <a href="/services/">All Capabilities</a>
-          <a href="/services/cnc-machining/">CNC Machining</a>
-          <a href="/services/cnc-milling/">CNC Milling</a>
-          <a href="/services/cnc-milling/#three-axis">3-Axis CNC Machining</a>
-          <a href="/services/cnc-milling/#three-plus-two">3+2 CNC Milling</a>
-          <a href="/services/cnc-milling/#five-axis">5-Axis CNC Machining</a>
-          <a href="/services/cnc-turning/">CNC Turning</a>
-          <a href="/services/secondary-processes/">Secondary Processes</a>
-          <a href="/services/production/">OEM &amp; Low-Volume Production</a>
+        <a class="nav-dropdown-trigger" href={pageHref('/services/')} aria-haspopup="true">{t('header.content.page.a_1')} <svg class="nav-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1h8L5 5Z" fill="currentColor" stroke="none" /></svg></a>
+        <div class="nav-dropdown-menu" aria-label={t('header.content.page.div.aria_label_1')}>
+          <a href={pageHref('/services/')}>{t('header.content.page.a_2')}</a>
+          <a href={pageHref('/services/cnc-machining/')}>{t('header.content.page.a_3')}</a>
+          <a href={pageHref('/services/cnc-milling/')}>{t('header.content.page.a_4')}</a>
+          <a href={pageHref('/services/cnc-milling/#three-axis')}>{t('header.content.page.a_5')}</a>
+          <a href={pageHref('/services/cnc-milling/#three-plus-two')}>{t('header.content.page.a_6')}</a>
+          <a href={pageHref('/services/cnc-milling/#five-axis')}>{t('header.content.page.a_7')}</a>
+          <a href={pageHref('/services/cnc-turning/')}>{t('header.content.page.a_8')}</a>
+          <a href={pageHref('/services/secondary-processes/')}>{t('header.content.page.a_9')}</a>
+          <a href={pageHref('/services/production/')}>{t('header.content.page.a_10')}</a>
         </div>
       </div>
       <div class="nav-dropdown materials-dropdown">
-        <a class="nav-material-trigger" href="/materials/aluminum-cnc-machining/" aria-haspopup="true">Materials <svg class="nav-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1h8L5 5Z" fill="currentColor" stroke="none" /></svg></a>
-        <div class="nav-dropdown-menu" aria-label="Materials submenu">{materialLinks.map(item => <a href={item.href}>{item.label}</a>)}</div>
+        <a class="nav-material-trigger" href={pageHref('/materials/aluminum-cnc-machining/')} aria-haspopup="true">{t('header.content.page.a_11')} <svg class="nav-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1h8L5 5Z" fill="currentColor" stroke="none" /></svg></a>
+        <div class="nav-dropdown-menu" aria-label={t('header.content.page.div.aria_label_2')}>{materialLinks.map(item => <a href={pageHref(item.href)}>{item.label}</a>)}</div>
       </div>
-      <a href="/machined-parts/">Machined Parts</a><a href="/industries/">Industries</a><a href="/quality/">Quality</a><a href="/about/">About</a>
+      <a href={pageHref('/machined-parts/')}>{t('header.content.page.a_12')}</a><a href={pageHref('/industries/')}>{t('header.content.page.a_13')}</a><a href={pageHref('/quality/')}>{t('header.content.page.a_14')}</a><a href={pageHref('/about/')}>{t('header.content.page.a_15')}</a>
     </nav>
     <details class="language-switcher">
       <summary aria-label={locale === 'zh-cn' ? '选择语言' : 'Select language'}><span class:list={['fi', `fi-${locale === 'zh-cn' ? 'cn' : 'gb'}`]} aria-hidden="true"></span> {locale === 'zh-cn' ? '中文' : 'English'} <svg class="language-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></summary>
@@ -39,30 +42,30 @@ const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-
         })}
       </div>
     </details>
-    <a class="button button-small button-orange nav-cta" href={quoteHref}>Request a Quote <span>↗</span></a>
-    <button class="menu-toggle" type="button" data-menu-toggle aria-controls="mobile-navigation" aria-expanded="false" aria-label="Toggle navigation"><i></i><i></i><i></i></button>
+    <a class="button button-small button-orange nav-cta" href={pageHref(quoteHref)}>{t('header.content.page.a_16')} <span>↗</span></a>
+    <button class="menu-toggle" type="button" data-menu-toggle aria-controls="mobile-navigation" aria-expanded="false" aria-label={t('header.content.page.button.aria_label_1')}><i></i><i></i><i></i></button>
   </div>
-  <button class="mobile-menu-overlay" type="button" data-menu-overlay aria-label="Close navigation" tabindex="-1" hidden></button>
-  <nav class="mobile-nav" id="mobile-navigation" data-mobile-menu aria-label="Mobile navigation">
+  <button class="mobile-menu-overlay" type="button" data-menu-overlay aria-label={t('header.content.page.button.aria_label_2')} tabindex="-1" hidden></button>
+  <nav class="mobile-nav" id="mobile-navigation" data-mobile-menu aria-label={t('header.content.page.nav.aria_label_2')}>
     <details class="mobile-capability-group">
-      <summary class="mobile-capability-toggle">Capabilities <span aria-hidden="true"></span></summary>
-      <div class="mobile-capability-links" id="mobile-capability-links" aria-label="Capabilities submenu">
-      <a href="/services/">All Capabilities</a>
-      <a href="/services/cnc-machining/">CNC Machining</a>
-      <a href="/services/cnc-milling/">CNC Milling</a>
-      <a href="/services/cnc-milling/#three-axis">3-Axis CNC Machining</a>
-      <a href="/services/cnc-milling/#three-plus-two">3+2 CNC Milling</a>
-      <a href="/services/cnc-milling/#five-axis">5-Axis CNC Machining</a>
-      <a href="/services/cnc-turning/">CNC Turning</a>
-      <a href="/services/secondary-processes/">Secondary Processes</a>
-      <a href="/services/production/">OEM &amp; Low-Volume Production</a>
+      <summary class="mobile-capability-toggle">{t('header.content.page.summary_1')} <span aria-hidden="true"></span></summary>
+      <div class="mobile-capability-links" id="mobile-capability-links" aria-label={t('header.content.page.div.aria_label_3')}>
+      <a href={pageHref('/services/')}>{t('header.content.page.a_17')}</a>
+      <a href={pageHref('/services/cnc-machining/')}>{t('header.content.page.a_18')}</a>
+      <a href={pageHref('/services/cnc-milling/')}>{t('header.content.page.a_19')}</a>
+      <a href={pageHref('/services/cnc-milling/#three-axis')}>{t('header.content.page.a_20')}</a>
+      <a href={pageHref('/services/cnc-milling/#three-plus-two')}>{t('header.content.page.a_21')}</a>
+      <a href={pageHref('/services/cnc-milling/#five-axis')}>{t('header.content.page.a_22')}</a>
+      <a href={pageHref('/services/cnc-turning/')}>{t('header.content.page.a_23')}</a>
+      <a href={pageHref('/services/secondary-processes/')}>{t('header.content.page.a_24')}</a>
+      <a href={pageHref('/services/production/')}>{t('header.content.page.a_25')}</a>
       </div>
     </details>
     <details class="mobile-material-group">
-      <summary class="mobile-material-toggle">Materials <span aria-hidden="true"></span></summary>
-      <div class="mobile-capability-links" aria-label="Materials submenu">{materialLinks.map(item => <a href={item.href}>{item.label}</a>)}</div>
+      <summary class="mobile-material-toggle">{t('header.content.page.summary_2')} <span aria-hidden="true"></span></summary>
+      <div class="mobile-capability-links" aria-label={t('header.content.page.div.aria_label_4')}>{materialLinks.map(item => <a href={pageHref(item.href)}>{item.label}</a>)}</div>
     </details>
-    <a href="/machined-parts/">Machined Parts</a><a href="/industries/">Industries</a><a href="/quality/">Quality</a><a href="/about/">About</a><a class="button button-small button-orange mobile-nav-cta" href={quoteHref}>Request a Quote <span aria-hidden="true">↗</span></a>
+    <a href={pageHref('/machined-parts/')}>{t('header.content.page.a_26')}</a><a href={pageHref('/industries/')}>{t('header.content.page.a_27')}</a><a href={pageHref('/quality/')}>{t('header.content.page.a_28')}</a><a href={pageHref('/about/')}>{t('header.content.page.a_29')}</a><a class="button button-small button-orange mobile-nav-cta" href={pageHref(quoteHref)}>{t('header.content.page.a_30')} <span aria-hidden="true">↗</span></a>
   </nav>
 </header>
 
@@ -97,7 +100,7 @@ const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-
 </script>
 
 <style>
-  .language-switcher{position:relative;flex:none;margin-right:16px;font-size:15px}
+  .language-switcher{position:relative;flex:none;margin-right:16px;font-size:16px}
   .language-switcher summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;white-space:nowrap}
   .language-switcher summary::-webkit-details-marker{display:none}
   .language-chevron{display:block;flex:none;width:10px;height:6px}
@@ -107,7 +110,7 @@ const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-
   .language-dropdown a:hover,.language-dropdown a:focus-visible{background:var(--soft);color:var(--orange)}
   .language-dropdown [aria-current=page]{color:var(--orange)}
   .language-unavailable{opacity:.55;cursor:not-allowed}
-  @media(max-width:700px){.language-switcher{margin-left:auto;margin-right:8px}}
+  @media(max-width:700px){.language-switcher{margin-left:auto;margin-right:8px}.brand-copy{display:none}}
   .site-header{position:sticky;top:0;height:var(--header-height)}
   .nav-wrap{position:relative;z-index:2}
   /* 裁去原图上下留白，保留完整图案并放大设计细节。 */

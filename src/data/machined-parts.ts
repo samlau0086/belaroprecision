@@ -8,3 +8,19 @@ export const machinedParts = [
 ] as const;
 
 export type MachinedPartId = typeof machinedParts[number]['id'];
+
+type PageTranslator = (key: string) => string;
+
+export function localizeMachinedParts(t: PageTranslator) {
+  return machinedParts.map(part => {
+    const key = `machined_parts.${part.id.replaceAll('-', '_')}`;
+    return {
+      ...part,
+      title: t(`${key}.title`),
+      processLabel: t(`${key}.process`),
+      application: t(`${key}.application`),
+      description: t(`${key}.description`),
+      features: part.features.map((_, index) => t(`${key}.features.${index}`)),
+    };
+  });
+}

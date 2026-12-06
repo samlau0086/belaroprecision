@@ -1,25 +1,27 @@
 ---
 import { countries } from '../lib/countries';
+import { createPageI18n } from '../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'common');
 ---
 <div class="phone-field" data-phone-field>
-  <label for="phone-number">Phone / WhatsApp</label>
+  <label for="phone-number">{t('phone_field.content.page.label_1')}</label>
   <div class="phone-inputs">
     <input id="phone-country-code" name="phoneCountryCode" type="hidden" value=""/>
     <div class="phone-country">
-      <button type="button" class="phone-country-toggle" aria-label="Select phone country code" aria-expanded="false" aria-controls="phone-country-popup">
+      <button type="button" class="phone-country-toggle" aria-label={t('phone_field.content.page.button.aria_label_1')} aria-expanded="false" aria-controls="phone-country-popup">
         <span class="phone-current-flag" aria-hidden="true"></span>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>
       <div class="phone-country-popup" id="phone-country-popup" hidden>
         <div class="phone-country-search-wrap">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input class="phone-country-search" type="search" role="combobox" aria-label="Search phone country or code" aria-autocomplete="list" aria-expanded="false" aria-controls="phone-country-options" autocomplete="off" placeholder="Search country or code"/>
+          <input class="phone-country-search" type="search" role="combobox" aria-label={t('phone_field.content.page.input.aria_label_1')} aria-autocomplete="list" aria-expanded="false" aria-controls="phone-country-options" autocomplete="off" placeholder={t('phone_field.content.page.input.placeholder_1')}/>
         </div>
-        <ul id="phone-country-options" role="listbox" aria-label="Phone country codes"></ul>
-        <p class="phone-country-empty" hidden>No countries or codes found.</p>
+        <ul id="phone-country-options" role="listbox" aria-label={t('phone_field.content.page.ul.aria_label_1')}></ul>
+        <p class="phone-country-empty" hidden>{t('phone_field.content.page.p_1')}</p>
       </div>
     </div>
-    <input id="phone-number" name="phone" type="tel" autocomplete="tel-national" placeholder="Phone number"/>
+    <input id="phone-number" name="phone" type="tel" autocomplete="tel-national" placeholder={t('phone_field.content.page.input.placeholder_2')}/>
   </div>
 </div>
 

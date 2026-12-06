@@ -16,6 +16,34 @@ export interface MaterialPage {
   faqs: [string, string][];
   rfq: string;
 }
+type PageTranslator = (key: string) => string;
+
+export function localizeMaterialPage(material: MaterialPage, t: PageTranslator): MaterialPage {
+  return {
+    ...material,
+    name: t('material.name'),
+    title: t('material.title'),
+    description: t('material.description'),
+    intro: t('material.intro'),
+    rfq: t('material.rfq'),
+    sections: material.sections.map(section => ({
+      ...section,
+      title: t(`material.sections.${section.id}.title`),
+      intro: t(`material.sections.${section.id}.intro`),
+      items: section.items.map((_, index) => [
+        t(`material.sections.${section.id}.items.${index}.title`),
+        t(`material.sections.${section.id}.items.${index}.text`),
+      ]),
+      link: section.link
+        ? [section.link[0], t(`material.sections.${section.id}.link_label`)]
+        : undefined,
+    })),
+    faqs: material.faqs.map((_, index) => [
+      t(`material.faqs.${index}.question`),
+      t(`material.faqs.${index}.answer`),
+    ]),
+  };
+}
 const orders: MaterialSection = {
   id: 'production', title: 'Production & Orders',
   intro: 'Initial parts, low-volume batches and repeat production are reviewed against your drawing. There is no fixed MOQ; order suitability, price and estimated lead time are confirmed after technical review.',
@@ -208,3 +236,11 @@ export const materialLinks = [
   { href: '/materials/stainless-steel-cnc-machining/', label: 'Stainless Steel CNC Machining' },
   ...materialPages.map(page => ({ href: `/materials/${page.slug}/`, label: `${page.name} CNC Machining` })),
 ];
+
+export function localizeMaterialLinks(t: PageTranslator) {
+  const keys = ['aluminum', 'stainless_steel', 'brass', 'carbon_alloy_steel', 'titanium', 'engineering_plastics'];
+  return materialLinks.map((item, index) => ({
+    ...item,
+    label: t(`material_links.${keys[index]}`),
+  }));
+}

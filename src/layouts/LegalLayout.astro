@@ -3,23 +3,25 @@ import BaseLayout from './BaseLayout.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { site } from '../config';
+import { createPageI18n } from '../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'common');
 interface Props { title: string; description: string; updated?: string; updatedLabel?: string; }
-const { title, description, updated = '2026-11-05', updatedLabel = 'November 5, 2026' } = Astro.props;
+const { title, description, updated = '2026-11-05', updatedLabel = t('legal_layout.data.copy.text_1') } = Astro.props;
 const policies = [
-  { href: '/privacy-policy/', title: 'Privacy Policy' },
-  { href: '/cookie-policy/', title: 'Cookie Policy' },
-  { href: '/terms-of-use/', title: 'Terms of Use' },
+  { href: '/privacy-policy/', title: t('legal_layout.data.policies.0.title.title_1') },
+  { href: '/cookie-policy/', title: t('legal_layout.data.policies.1.title.title_1') },
+  { href: '/terms-of-use/', title: t('legal_layout.data.policies.2.title.title_1') },
 ];
 ---
 <BaseLayout title={title} description={description}>
   <Header />
   <main>
     <section class="page-hero page-hero-compact"><div class="container">
-      <span class="eyebrow eyebrow-light">BELARO PRECISION / WEBSITE INFORMATION</span>
-      <h1>{title}</h1><p>{description}</p><p class="updated">Last updated: <time datetime={updated}>{updatedLabel}</time></p>
+      <span class="eyebrow eyebrow-light">{t('legal_layout.content.page_hero.span_1')}</span>
+      <h1>{title}</h1><p>{description}</p><p class="updated">{t('legal_layout.content.page_hero.p_1')} <time datetime={updated}>{updatedLabel}</time></p>
     </div></section>
     <section class="section"><div class="container legal-grid">
-      <aside><nav aria-label="Website policies">{policies.map(policy => <a href={policy.href} aria-current={Astro.url.pathname === policy.href ? 'page' : undefined}>{policy.title}<span aria-hidden="true">→</span></a>)}</nav><div class="legal-contact"><h2>Questions?</h2><p>Contact Belaro Precision about this notice or your enquiry.</p><a href={`mailto:${site.email}`}>{site.email}</a><a href="/contact/">Contact us →</a></div></aside>
+      <aside><nav aria-label={t('legal_layout.content.section.nav.aria_label_1')}>{policies.map(policy => <a href={pageHref(policy.href)} aria-current={Astro.url.pathname === pageHref(policy.href) ? 'page' : undefined}>{policy.title}<span aria-hidden="true">→</span></a>)}</nav><div class="legal-contact"><h2>{t('legal_layout.content.section.h2_1')}</h2><p>{t('legal_layout.content.section.p_1')}</p><a href={`mailto:${site.email}`}>{site.email}</a><a href={pageHref('/contact/')}>{t('legal_layout.content.section.a_1')}</a></div></aside>
       <article class="legal-content"><slot /></article>
     </div></section>
   </main><Footer />

@@ -1,11 +1,15 @@
+---
+import { createPageI18n } from '../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'common');
+---
 <section class="ad-attribution" data-ad-preferences hidden aria-labelledby="ad-preferences-heading">
   <div class="ad-attribution-copy">
-    <h2 id="ad-preferences-heading">Advertising preferences</h2>
-    <p>May we save Google Ads click identifiers for up to 30 days and include them with your quote request to measure advertising results? Your enquiry works either way. <a href="/cookie-policy/">Cookie Policy</a></p>
+    <h2 id="ad-preferences-heading">{t('ad_attribution.content.ad_attribution.h2_1')}</h2>
+    <p>{t('ad_attribution.content.ad_attribution.p_1')} <a href={pageHref('/cookie-policy/')}>{t('ad_attribution.content.ad_attribution.a_1')}</a></p>
   </div>
   <div class="ad-attribution-actions">
-    <button type="button" class="button button-outline" data-ad-deny>Decline</button>
-    <button type="button" class="button button-orange" data-ad-allow>Allow</button>
+    <button type="button" class="button button-outline" data-ad-deny>{t('ad_attribution.content.ad_attribution.button_1')}</button>
+    <button type="button" class="button button-orange" data-ad-allow>{t('ad_attribution.content.ad_attribution.button_2')}</button>
   </div>
 </section>
 <script>

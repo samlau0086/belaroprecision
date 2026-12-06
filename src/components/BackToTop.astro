@@ -1,7 +1,9 @@
 ---
 import { liveChat } from '../config';
+import { createPageI18n } from '../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'common');
 ---
-<button class:list={['back-to-top', { 'with-livechat': liveChat.enabled }]} type="button" aria-label="Back to top" title="Back to top" data-back-to-top hidden>
+<button class:list={['back-to-top', { 'with-livechat': liveChat.enabled }]} type="button" aria-label={t('back_to_top.content.page.button.aria_label_1')} title={t('back_to_top.content.page.button.title_1')} data-back-to-top hidden>
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
     <path d="M12 19V5M5 12l7-7 7 7" />
   </svg>

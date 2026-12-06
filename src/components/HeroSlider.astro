@@ -1,30 +1,32 @@
 ---
 import { Image } from 'astro:assets';
 import { images } from '../data/images';
+import { createPageI18n } from '../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'common');
 const slides = [
   {
-    label: 'CNC MACHINING FOR INDUSTRIAL OEMS', title: 'Precision CNC Machining', accent: 'for OEM Manufacturers.',
-    text: 'Drawing-based machined components for industrial machinery, automation systems and demanding production applications.',
-    link: '/services/', action: 'Explore capabilities', image: images['hero-cnc-milling'], position: 'center',
+    label: t('hero_slider.data.slides.0.label.label_1'), title: t('hero_slider.data.slides.0.title.title_1'), accent: t('hero_slider.data.slides.0.accent.accent_1'),
+    text: t('hero_slider.data.slides.0.text.text_1'),
+    link: '/services/', action: t('hero_slider.data.slides.0.action.action_1'), image: images['hero-cnc-milling'], position: 'center',
   },
   {
-    label: 'CNC MILLING & TURNING', title: 'Your drawing.', accent: 'Our machining focus.',
-    text: 'From milled housings and brackets to turned shafts and sleeves, every component starts with a review of your requirements.',
-    link: '/services/#milling', action: 'Explore machining', image: images['hero-cnc-turning'], position: 'center',
+    label: t('hero_slider.data.slides.1.label.label_1'), title: t('hero_slider.data.slides.1.title.title_1'), accent: t('hero_slider.data.slides.1.accent.accent_1'),
+    text: t('hero_slider.data.slides.1.text.text_1'),
+    link: '/services/#milling', action: t('hero_slider.data.slides.1.action.action_1'), image: images['hero-cnc-turning'], position: 'center',
   },
   {
-    label: 'QUALITY & INSPECTION', title: 'Critical dimensions.', accent: 'Clear inspection criteria.',
-    text: 'Align tolerances, material requirements and inspection documentation before production begins, with capability reviewed for each part.',
-    link: '/quality/', action: 'Our quality approach', image: images['quality-inspection'], position: '75% center',
+    label: t('hero_slider.data.slides.2.label.label_1'), title: t('hero_slider.data.slides.2.title.title_1'), accent: t('hero_slider.data.slides.2.accent.accent_1'),
+    text: t('hero_slider.data.slides.2.text.text_1'),
+    link: '/quality/', action: t('hero_slider.data.slides.2.action.action_1'), image: images['quality-inspection'], position: '75% center',
   },
   {
-    label: 'LOW-VOLUME OEM PRODUCTION', title: 'Built for your next batch.', accent: 'Ready for repeat orders.',
-    text: 'Production support for drawing-based OEM components, with batch quantities and manufacturing requirements confirmed for your project.',
-    link: '/services/#production', action: 'Explore production', image: images['production-oem'], position: '75% center',
+    label: t('hero_slider.data.slides.3.label.label_1'), title: t('hero_slider.data.slides.3.title.title_1'), accent: t('hero_slider.data.slides.3.accent.accent_1'),
+    text: t('hero_slider.data.slides.3.text.text_1'),
+    link: '/services/#production', action: t('hero_slider.data.slides.3.action.action_1'), image: images['production-oem'], position: '75% center',
   },
 ];
 ---
-<section id="home-hero" class="hero hero-slider" aria-label="Belaro Precision machining highlights" aria-roledescription="carousel" data-hero-slider data-home-module="hero">
+<section id="home-hero" class="hero hero-slider" aria-label={t('hero_slider.content.page.section.aria_label_1')} aria-roledescription="carousel" data-hero-slider data-home-module="hero">
   <div class="hero-backdrops" aria-hidden="true">
     {slides.map((slide, index) => <Image class:list={['hero-backdrop', { 'is-active': index === 0 }]} src={slide.image} alt="" widths={[640, 960, 1280, slide.image.width]} sizes="100vw" hidden={index !== 0} style={{ objectPosition: slide.position }} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" fetchpriority={index === 0 ? 'high' : 'low'} />)}
   </div>
@@ -37,8 +39,8 @@ const slides = [
           {index === 0 ? <h1>{slide.title}<br/><em>{slide.accent}</em></h1> : <h2 class="hero-title">{slide.title}<br/><em>{slide.accent}</em></h2>}
           <p>{slide.text}</p>
           <div class="hero-actions">
-            <a class="button button-orange" href="/contact/">Request a Quote <span aria-hidden="true">↗</span></a>
-            <a class="text-link text-link-light" href={slide.link}>{slide.action}<span aria-hidden="true">→</span></a>
+            <a class="button button-orange" href={pageHref('/contact/')}>{t('hero_slider.content.home_hero.a_1')} <span aria-hidden="true">↗</span></a>
+            <a class="text-link text-link-light" href={pageHref(slide.link)}>{slide.action}<span aria-hidden="true">→</span></a>
           </div>
         </div>
       </div>
@@ -46,21 +48,21 @@ const slides = [
   </div>
   <div class="container hero-footer">
     <div class="hero-proof">
-      <div><strong>Fast Response &amp; Lead Times</strong><small>Responsive quoting, engineering communication and delivery to shorten your product development cycle.</small></div>
-      <div><strong>Broad Material Capabilities</strong><small>Machining a wide range of metals and engineering plastics for different applications and performance needs.</small></div>
-      <div><strong>Complex CNC Machining</strong><small>Complex geometries, multi-face machining, precision parts and multi-axis capabilities.</small></div>
-      <div><strong>Flexible Low-Volume Production</strong><small>From one-off prototypes to small batches, with flexible quantities and manufacturing solutions.</small></div>
-      <div><strong>Precision Inspection &amp; Quality Assurance</strong><small>Dimensional inspection and quality control to ensure parts meet drawing requirements and quality standards.</small></div>
+      <div><strong>{t('hero_slider.content.home_hero.strong_1')}</strong><small>{t('hero_slider.content.home_hero.small_1')}</small></div>
+      <div><strong>{t('hero_slider.content.home_hero.strong_2')}</strong><small>{t('hero_slider.content.home_hero.small_2')}</small></div>
+      <div><strong>{t('hero_slider.content.home_hero.strong_3')}</strong><small>{t('hero_slider.content.home_hero.small_3')}</small></div>
+      <div><strong>{t('hero_slider.content.home_hero.strong_4')}</strong><small>{t('hero_slider.content.home_hero.small_4')}</small></div>
+      <div><strong>{t('hero_slider.content.home_hero.strong_5')}</strong><small>{t('hero_slider.content.home_hero.small_5')}</small></div>
     </div>
     <div class="hero-controls" hidden>
-      <div class="hero-pagination" role="group" aria-label="Choose a slide">
+      <div class="hero-pagination" role="group" aria-label={t('hero_slider.content.home_hero.div.aria_label_1')}>
         {slides.map((slide, index) => <button type="button" class="hero-page" aria-label={`Show slide ${index + 1}: ${slide.label}`} aria-controls={`hero-slide-${index + 1}`} aria-current={index === 0 ? 'true' : undefined} data-slide={index}><span></span></button>)}
       </div>
       <div class="hero-navigation">
-        <button type="button" data-previous aria-label="Previous slide">←</button>
+        <button type="button" data-previous aria-label={t('hero_slider.content.home_hero.button.aria_label_1')}>←</button>
         <span class="hero-counter"><b data-current>01</b><span>/</span>04</span>
-        <button type="button" data-next aria-label="Next slide">→</button>
-        <button type="button" class="hero-playback" data-playback aria-label="Pause slideshow"><span aria-hidden="true">Ⅱ</span></button>
+        <button type="button" data-next aria-label={t('hero_slider.content.home_hero.button.aria_label_2')}>→</button>
+        <button type="button" class="hero-playback" data-playback aria-label={t('hero_slider.content.home_hero.button.aria_label_3')}><span aria-hidden="true">Ⅱ</span></button>
       </div>
     </div>
   </div>

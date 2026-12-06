@@ -9,7 +9,10 @@ import { Image } from 'astro:assets';
 import industriesHero from '../../assets/images/pages/industries/industries-oem-fixture-assembly-hero.webp';
 import type { images } from '../../data/images';
 import SecondaryProcessSupport from '../../components/SecondaryProcessSupport.astro';
-import { machinedParts, type MachinedPartId } from '../../data/machined-parts';
+import { localizeMachinedParts, type MachinedPartId } from '../../data/machined-parts';
+import { createPageI18n } from '../../lib/page-i18n';
+const { t, href: pageHref } = createPageI18n(Astro.url.pathname, 'industries');
+const machinedParts = localizeMachinedParts(t);
 
 interface Sector {
   id: string;
@@ -26,83 +29,83 @@ interface Sector {
 
 const sectors: Sector[] = [
   {
-    id: 'automation', title: 'Industrial Automation', context: 'MOTION / POSITIONING / ASSEMBLY',
-    detailImage: 'industries-automation-locating-interface', detailAlt: 'Fixture plate with two locating pins beside a metal workpiece and a strap clamp on a support bracket',
-    description: 'Drawing-based components for automated equipment, positioning systems and assembly stations. Start with the interfaces that locate your tooling, sensors and moving assemblies.',
-    image: 'industry-automation-fixture', imageAlt: 'automation fixture with machined locating blocks and a toggle clamp securing an aluminum workpiece', parts: ['mounting-brackets', 'machined-blocks', 'precision-shafts'],
-    review: ['Datum faces, locating holes and mounting patterns', 'Bearing fits, shaft shoulders and alignment requirements', 'Clearance for assembly, adjustment and tool access'],
+    id: 'automation', title: t('data.sectors.0.title.title_1'), context: t('data.sectors.0.context.context_1'),
+    detailImage: 'industries-automation-locating-interface', detailAlt: t('data.sectors.0.detail_alt.detail_alt_1'),
+    description: t('data.sectors.0.description.description_1'),
+    image: 'industry-automation-fixture', imageAlt: t('data.sectors.0.image_alt.image_alt_1'), parts: ['mounting-brackets', 'machined-blocks', 'precision-shafts'],
+    review: [t('data.sectors.0.review.0.text_1'), t('data.sectors.0.review.1.text_1'), t('data.sectors.0.review.2.text_1')],
   },
   {
-    id: 'machinery', title: 'Industrial Machinery', context: 'SUPPORT / ROTATION / MECHANICAL INTERFACES',
-    detailImage: 'industries-machinery-shaft-sleeve-interface', detailAlt: 'Stepped shaft passing through a bearing support and connected to a coupling',
-    description: 'Custom parts for machine assemblies and mechanical equipment, from supporting plates to turned components. Define how each part fits, moves and connects within the assembly.',
-    image: 'industry-machinery-shaft-assembly', imageAlt: 'stepped shaft mounted between bearing supports and connected to a drive coupling', parts: ['precision-shafts', 'bushings-sleeves', 'plates-housings'],
-    review: ['Mating diameters, runout and shoulder positions', 'Flatness, perpendicularity and assembly datums', 'Wear surfaces, material condition and treatment needs'],
+    id: 'machinery', title: t('data.sectors.1.title.title_1'), context: t('data.sectors.1.context.context_1'),
+    detailImage: 'industries-machinery-shaft-sleeve-interface', detailAlt: t('data.sectors.1.detail_alt.detail_alt_1'),
+    description: t('data.sectors.1.description.description_1'),
+    image: 'industry-machinery-shaft-assembly', imageAlt: t('data.sectors.1.image_alt.image_alt_1'), parts: ['precision-shafts', 'bushings-sleeves', 'plates-housings'],
+    review: [t('data.sectors.1.review.0.text_1'), t('data.sectors.1.review.1.text_1'), t('data.sectors.1.review.2.text_1')],
   },
   {
-    id: 'fluid', title: 'Hydraulic & Pneumatic Equipment', context: 'BLOCKS / ADAPTERS / SEALING INTERFACES',
-    detailImage: 'industries-fluid-port-sealing-face', detailAlt: 'Machined block with threaded ports and a recessed side face beside a threaded connector',
-    description: 'Machined blocks, adapters and connecting components for fluid-power equipment, subject to drawing and process review. Identify the interfaces and acceptance criteria that matter to your system.',
-    image: 'industry-fluid-interface', imageAlt: 'machined pneumatic manifold with threaded connectors and blue air tubing', parts: ['machined-blocks', 'custom-connectors', 'bushings-sleeves'],
-    review: ['Port locations, thread standards and intersecting passages', 'Sealing faces, bore finish and edge requirements', 'Specified deburring, cleanliness and any pressure or leak testing'],
+    id: 'fluid', title: t('data.sectors.2.title.title_1'), context: t('data.sectors.2.context.context_1'),
+    detailImage: 'industries-fluid-port-sealing-face', detailAlt: t('data.sectors.2.detail_alt.detail_alt_1'),
+    description: t('data.sectors.2.description.description_1'),
+    image: 'industry-fluid-interface', imageAlt: t('data.sectors.2.image_alt.image_alt_1'), parts: ['machined-blocks', 'custom-connectors', 'bushings-sleeves'],
+    review: [t('data.sectors.2.review.0.text_1'), t('data.sectors.2.review.1.text_1'), t('data.sectors.2.review.2.text_1')],
   },
   {
-    id: 'laboratory', title: 'Laboratory & Testing Equipment', context: 'FIXTURES / INSTRUMENT MOUNTS / ENCLOSURES',
-    detailImage: 'industries-test-equipment-sensor-bracket', detailAlt: 'Cylindrical sensor held in a clamp on a slotted metal bracket attached to a base plate',
-    description: 'Custom mechanical components for test rigs, laboratory fixtures and instrument assemblies. Share the locating features, mounting geometry and surface requirements that support your equipment design.',
-    image: 'industry-test-equipment-mounting', imageAlt: 'sensor inspection assembly with machined mounting brackets and a fixture plate', parts: ['plates-housings', 'mounting-brackets', 'machined-blocks'],
-    review: ['Fixture datums, hole positions and repeatable assembly', 'Pocket geometry, wall thickness and component clearances', 'Functional versus cosmetic surfaces and finish callouts'],
+    id: 'laboratory', title: t('data.sectors.3.title.title_1'), context: t('data.sectors.3.context.context_1'),
+    detailImage: 'industries-test-equipment-sensor-bracket', detailAlt: t('data.sectors.3.detail_alt.detail_alt_1'),
+    description: t('data.sectors.3.description.description_1'),
+    image: 'industry-test-equipment-mounting', imageAlt: t('data.sectors.3.image_alt.image_alt_1'), parts: ['plates-housings', 'mounting-brackets', 'machined-blocks'],
+    review: [t('data.sectors.3.review.0.text_1'), t('data.sectors.3.review.1.text_1'), t('data.sectors.3.review.2.text_1')],
   },
 ];
 
 const capabilities: { title: string; text: string; href: string; label: string; image?: keyof typeof images; imageAlt?: string }[] = [
-  { image: 'milling-three-axis-plate-setup', imageAlt: 'Three-axis milling setup for a mounting plate', title: 'CNC Milling', text: '3-axis machining for accessible faces, pockets and hole patterns; 3+2 positional milling for inclined faces and features on multiple sides; simultaneous 5-axis machining for complex geometry, reviewed against your drawing.', href: '/services/cnc-milling/', label: 'Explore CNC Milling' },
-  { image: 'turning-shaft-shoulder-cut', imageAlt: 'Turning tool approaching a stepped shaft shoulder', title: 'CNC Turning', text: 'Shafts, sleeves, bushings and connectors reviewed around rotational features, mating diameters, threads and surface requirements.', href: '/services/cnc-turning/', label: 'Explore CNC Turning' },
-  { image: 'production-separated-components-batch', imageAlt: 'Slotted metal mounting brackets arranged in separate compartments of a blue tray', title: 'OEM & Low-Volume Production', text: 'Initial batches and repeat requirements planned around the agreed drawing revision, inspection scope, quantity and delivery needs.', href: '/services/production/', label: 'Explore OEM production' },
+  { image: 'milling-three-axis-plate-setup', imageAlt: t('data.capabilities.0.image_alt.image_alt_1'), title: t('data.capabilities.0.title.title_1'), text: t('data.capabilities.0.text.text_1'), href: '/services/cnc-milling/', label: t('data.capabilities.0.label.label_1') },
+  { image: 'turning-shaft-shoulder-cut', imageAlt: t('data.capabilities.1.image_alt.image_alt_1'), title: t('data.capabilities.1.title.title_1'), text: t('data.capabilities.1.text.text_1'), href: '/services/cnc-turning/', label: t('data.capabilities.1.label.label_1') },
+  { image: 'production-separated-components-batch', imageAlt: t('data.capabilities.2.image_alt.image_alt_1'), title: t('data.capabilities.2.title.title_1'), text: t('data.capabilities.2.text.text_1'), href: '/services/production/', label: t('data.capabilities.2.label.label_1') },
 ];
 ---
-<BaseLayout title="CNC Machined Components for Industrial OEM Applications" description="Explore CNC machined components for automation, industrial machinery, hydraulic and pneumatic equipment, and laboratory systems. Discuss your drawing with Belaro Precision.">
+<BaseLayout title={t('content.page.base_layout.title_1')} description={t('content.page.base_layout.description_1')}>
   <Header quoteHref="#rfq-form" />
   <main>
     <section class="page-hero industries-hero">
-      <div class="industries-hero-media"><Image src={industriesHero} alt="Shaft held by a dark locating support and a metal bearing bracket on a fixture base plate" widths={[480, 800, 1160, industriesHero.width]} sizes="100vw" loading="eager" fetchpriority="high" decoding="async" /></div>
+      <div class="industries-hero-media"><Image src={industriesHero} alt={t('content.page_hero.image.alt_1')} widths={[480, 800, 1160, industriesHero.width]} sizes="100vw" loading="eager" fetchpriority="high" decoding="async" /></div>
       <div class="container">
-        <span class="eyebrow eyebrow-light">INDUSTRIAL APPLICATIONS / OEM COMPONENTS</span>
-        <h1>Your application.<br/><em>Our starting point.</em></h1>
-        <p>Drawing-based CNC machined components for equipment builders and OEM teams. Connect your application to the part geometry, process route and inspection requirements that define it.</p>
-        <div class="hero-actions"><a class="button button-orange" href="#rfq-form">Discuss Your Component <span aria-hidden="true">↗</span></a><a class="text-link text-link-light" href="#applications">Explore applications <span aria-hidden="true">↓</span></a></div>
+        <span class="eyebrow eyebrow-light">{t('content.page_hero.span_1')}</span>
+        <h1>{t('content.page_hero.h1_1')}<br/><em>{t('content.page_hero.em_1')}</em></h1>
+        <p>{t('content.page_hero.p_1')}</p>
+        <div class="hero-actions"><a class="button button-orange" href="#rfq-form">{t('content.page_hero.a_1')} <span aria-hidden="true">↗</span></a><a class="text-link text-link-light" href="#applications">{t('content.page_hero.a_2')} <span aria-hidden="true">↓</span></a></div>
       </div>
     </section>
 
     <section class="section" id="applications" aria-labelledby="applications-heading">
       <div class="container">
-        <div class="industry-intro"><div><span class="eyebrow">WHERE YOUR PART FITS</span><h2 id="applications-heading">Different equipment.<br/><em>A drawing-led approach.</em></h2></div><p>Explore illustrated applications and component requirements. Each enquiry is reviewed against your drawing and manufacturing needs.</p></div>
-        <nav class="industry-jumps" aria-label="Industrial applications">{sectors.map((sector, index) => <a href={`#${sector.id}`}><span>{String(index + 1).padStart(2, '0')}</span>{sector.title}<span aria-hidden="true">↓</span></a>)}</nav>
+        <div class="industry-intro"><div><span class="eyebrow">{t('content.applications.span_1')}</span><h2 id="applications-heading">{t('content.applications.h2_1')}<br/><em>{t('content.applications.em_1')}</em></h2></div><p>{t('content.applications.p_1')}</p></div>
+        <nav class="industry-jumps" aria-label={t('content.applications.nav.aria_label_1')}>{sectors.map((sector, index) => <a href={`#${sector.id}`}><span>{String(index + 1).padStart(2, '0')}</span>{sector.title}<span aria-hidden="true">↓</span></a>)}</nav>
         <div class="sector-details">
           {sectors.map((sector, index) => <article class="industry-detail" id={sector.id} aria-labelledby={`${sector.id}-heading`}>
-            <div class="industry-visual"><span class="study-number">{String(index + 1).padStart(2, '0')} / APPLICATION STUDY</span><ProcessImage name={sector.image} alt={sector.imageAlt} /><div class="industry-interface-media"><ProcessImage name={sector.detailImage} alt={sector.detailAlt} /></div></div>
-            <div class="industry-copy"><span class="industry-context">{sector.context}</span><h3 id={`${sector.id}-heading`}>{sector.title}</h3><p>{sector.description}</p><h4>Typical component requirements</h4><div class="component-links">{sector.parts.map(id => <a href={`/machined-parts/#${id}`}>{machinedParts.find(part => part.id === id)!.title}<span aria-hidden="true">↗</span></a>)}</div><h4>What we review with your drawing</h4><ul>{sector.review.map(item => <li>{item}</li>)}</ul>{sector.id === 'fluid' && <p class="scope-note">Pressure rating, leak testing, cleanliness verification and system compliance are not assumed services. State the required standards and evidence so feasibility and scope can be confirmed before ordering.</p>}<a class="text-link" href="#rfq-form" aria-label={`Discuss your ${sector.title} component`}>Discuss your component <span aria-hidden="true">↗</span></a></div>
+            <div class="industry-visual"><span class="study-number">{String(index + 1).padStart(2, '0')} {t('content.applications.span_2')}</span><ProcessImage name={sector.image} alt={sector.imageAlt} /><div class="industry-interface-media"><ProcessImage name={sector.detailImage} alt={sector.detailAlt} /></div></div>
+            <div class="industry-copy"><span class="industry-context">{sector.context}</span><h3 id={`${sector.id}-heading`}>{sector.title}</h3><p>{sector.description}</p><h4>{t('content.applications.h4_1')}</h4><div class="component-links">{sector.parts.map(id => <a href={pageHref(`/machined-parts/#${id}`)}>{machinedParts.find(part => part.id === id)!.title}<span aria-hidden="true">↗</span></a>)}</div><h4>{t('content.applications.h4_2')}</h4><ul>{sector.review.map(item => <li>{item}</li>)}</ul>{sector.id === 'fluid' && <p class="scope-note">{t('content.applications.p_2')}</p>}<a class="text-link" href="#rfq-form" aria-label={`Discuss your ${sector.title} component`}>{t('content.applications.a_1')} <span aria-hidden="true">↗</span></a></div>
           </article>)}
         </div>
       </div>
     </section>
 
-    <section class="section section-soft"><div class="container"><SectionHeading eyebrow="MATCH THE PROCESS TO THE PART" title="Capabilities behind your application" text="The process route follows the geometry, material and functional requirements. Explore the relevant capability, then share your drawing for review."/><div class="application-capabilities">{capabilities.map((capability, index) => <article>{capability.image && <div class="capability-media"><ProcessImage name={capability.image} alt={capability.imageAlt!} /></div>}<span class="card-number">0{index + 1} / CAPABILITY</span><h3>{capability.title}</h3><p>{capability.text}</p><a class="text-link" href={capability.href}>{capability.label}<span aria-hidden="true">→</span></a></article>)}</div></div></section>
+    <section class="section section-soft"><div class="container"><SectionHeading eyebrow={t('content.section.section_heading.eyebrow_1')} title={t('content.section.section_heading.title_1')} text={t('content.section.section_heading.text_1')}/><div class="application-capabilities">{capabilities.map((capability, index) => <article>{capability.image && <div class="capability-media"><ProcessImage name={capability.image} alt={capability.imageAlt!} /></div>}<span class="card-number">0{index + 1} {t('content.section.span_1')}</span><h3>{capability.title}</h3><p>{capability.text}</p><a class="text-link" href={pageHref(capability.href)}>{capability.label}<span aria-hidden="true">→</span></a></article>)}</div></div></section>
 
-    <SecondaryProcessSupport imageName="secondary-finished-housing-masking-detail" imageAlt="Dark housing with exposed metallic bores and mating faces and yellow masking" title="Consider the finished part, not just its geometry" text="Your application may call for grinding, heat treatment or surface finishing after machining. Based in Shenzhen, Belaro Precision can coordinate these requirements through its supplier network in Dongguan and Shenzhen, with process specifications, final dimensions and requested records confirmed per project." />
+    <SecondaryProcessSupport imageName="secondary-finished-housing-masking-detail" imageAlt={t('content.page.secondary_process_support.image_alt_1')} title={t('content.page.secondary_process_support.title_1')} text={t('content.page.secondary_process_support.text_1')} />
 
-    <section class="section section-soft"><div class="container"><SectionHeading eyebrow="FROM APPLICATION TO RFQ" title="Tell us what your component needs to do" text="A drawing defines the part. Application context helps identify the interfaces, checks and final condition that need particular attention."/><dl class="application-checklist"><div><dt>Drawing & revision</dt><dd>A dimensioned drawing and available 3D model, with the current revision clearly identified.</dd></div><div><dt>Function & mating parts</dt><dd>Where the part is used, how it assembles and which surfaces, holes or diameters are critical.</dd></div><div><dt>Material & final condition</dt><dd>Material grade, starting condition, treatment or finish specification, and any protected areas.</dd></div><div><dt>Inspection & acceptance</dt><dd>Critical tolerances, required records and any application-specific tests or standards for review.</dd></div><div><dt>Quantity & repeat demand</dt><dd>Initial batch quantity and expected repeat requirements, including any revision-control needs.</dd></div><div><dt>Delivery & project stage</dt><dd>Target delivery and whether the requirement is for equipment development, an initial build or repeat production.</dd></div></dl><div class="checklist-links"><a class="text-link" href="/quality/">Our quality approach <span aria-hidden="true">→</span></a><a class="text-link" href="/machined-parts/">Explore all part families <span aria-hidden="true">→</span></a></div></div></section>
+    <section class="section section-soft"><div class="container"><SectionHeading eyebrow={t('content.section.section_heading.eyebrow_2')} title={t('content.section.section_heading.title_2')} text={t('content.section.section_heading.text_2')}/><dl class="application-checklist"><div><dt>{t('content.section.dt_1')}</dt><dd>{t('content.section.dd_1')}</dd></div><div><dt>{t('content.section.dt_2')}</dt><dd>{t('content.section.dd_2')}</dd></div><div><dt>{t('content.section.dt_3')}</dt><dd>{t('content.section.dd_3')}</dd></div><div><dt>{t('content.section.dt_4')}</dt><dd>{t('content.section.dd_4')}</dd></div><div><dt>{t('content.section.dt_5')}</dt><dd>{t('content.section.dd_5')}</dd></div><div><dt>{t('content.section.dt_6')}</dt><dd>{t('content.section.dd_6')}</dd></div></dl><div class="checklist-links"><a class="text-link" href={pageHref('/quality/')}>{t('content.section.a_1')} <span aria-hidden="true">→</span></a><a class="text-link" href={pageHref('/machined-parts/')}>{t('content.section.a_2')} <span aria-hidden="true">→</span></a></div></div></section>
 
-    <section class="section"><div class="container industries-faq"><SectionHeading eyebrow="BEFORE YOU ENQUIRE" title="Questions about your application"/><div class="faq-list">
-      <details><summary>What if my industry is not listed?</summary><p>The sectors above are starting points rather than a complete list. Send your drawing, application context, material and quantity. We will assess whether the component and required process route are a fit.</p></details>
-      <details><summary>Are the illustrated components available to order?</summary><p>The illustrations show component types. Parts are quoted to your drawings and agreed requirements.</p></details>
-      <details><summary>Can you support initial batches and repeat OEM orders?</summary><p>Belaro Precision focuses on drawing-based OEM and low-volume component requirements. Batch suitability, repeat-order arrangements and delivery are confirmed after reviewing the part, quantity and inspection scope.</p></details>
-      <details><summary>Do you provide industry-specific certification or testing?</summary><p>Include any certification, regulatory approval, traceability, cleanliness or testing requirements in your RFQ. Availability and responsibility are confirmed in the quotation.</p></details>
-      <details><summary>Can machining and secondary processes be reviewed together?</summary><p>Yes. Include the complete requirements for grinding, heat treatment, surface finishing or other secondary processes. These can be reviewed through the Dongguan and Shenzhen supplier network, with the included operations and documentation agreed per project.</p></details>
+    <section class="section"><div class="container industries-faq"><SectionHeading eyebrow={t('content.section.section_heading.eyebrow_3')} title={t('content.section.section_heading.title_3')}/><div class="faq-list">
+      <details><summary>{t('content.section.summary_1')}</summary><p>{t('content.section.p_1')}</p></details>
+      <details><summary>{t('content.section.summary_2')}</summary><p>{t('content.section.p_2')}</p></details>
+      <details><summary>{t('content.section.summary_3')}</summary><p>{t('content.section.p_3')}</p></details>
+      <details><summary>{t('content.section.summary_4')}</summary><p>{t('content.section.p_4')}</p></details>
+      <details><summary>{t('content.section.summary_5')}</summary><p>{t('content.section.p_5')}</p></details>
     </div></div></section>
 
-    <section class="cta-section"><div class="container cta-inner"><div><span class="eyebrow eyebrow-light">LET’S REVIEW YOUR APPLICATION</span><h2>Start with the part<br/><em>your equipment needs.</em></h2><p>Send your drawing, material, quantity and application requirements. We’ll review the manufacturing route and clarify the next steps.</p></div><a class="button button-orange button-large" href="#rfq-form">Request a Quote <span aria-hidden="true">↗</span></a></div></section>
-    <RfqSection description="Share your drawing, application, material, quantity and equipment requirements for review." />
+    <section class="cta-section"><div class="container cta-inner"><div><span class="eyebrow eyebrow-light">{t('content.cta_section.span_1')}</span><h2>{t('content.cta_section.h2_1')}<br/><em>{t('content.cta_section.em_1')}</em></h2><p>{t('content.cta_section.p_1')}</p></div><a class="button button-orange button-large" href="#rfq-form">{t('content.cta_section.a_1')} <span aria-hidden="true">↗</span></a></div></section>
+    <RfqSection description={t('content.page.rfq_section.description_1')} />
   </main>
   <Footer quoteHref="#rfq-form" />
 </BaseLayout>

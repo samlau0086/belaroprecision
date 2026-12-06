@@ -6,6 +6,60 @@ import siteTranslations from './src/data/site-zh-cn.generated.json' with { type:
 
 const site = 'https://belaroprecision.com';
 
+function translateFormattedText(document, element) {
+  if (element.querySelector('a,button,input,svg,code')) return false;
+  const inlineTags = new Set(['EM', 'STRONG', 'B', 'I', 'U']);
+  const pieces = [];
+  let emphasisIndex = 0;
+  const emphasis = new Map();
+  const collect = node => {
+    if (node.nodeType === 3) {
+      pieces.push(node.data);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (inlineTags.has(node.tagName)) {
+      const index = emphasisIndex++;
+      emphasis.set(index, node.tagName.toLowerCase());
+      pieces.push(`[[${node.tagName.toLowerCase()}_${index}]]`);
+      for (const child of [...node.childNodes]) collect(child);
+      pieces.push(`[[/${node.tagName.toLowerCase()}_${index}]]`);
+      return;
+    }
+    for (const child of [...node.childNodes]) collect(child);
+  };
+  for (const child of [...element.childNodes]) collect(child);
+  const source = pieces.join('').trim();
+  if (!source || emphasis.size === 0) return false;
+  const translated = siteTranslations[source];
+  if (!translated) return false;
+
+  const fragment = document.createDocumentFragment();
+  const stack = [fragment];
+  const tokenPattern = /\[\[\/?(?:em|strong|b|i|u)_\d+\]\]/g;
+  let cursor = 0;
+  for (const match of translated.matchAll(tokenPattern)) {
+    if (match.index > cursor) stack.at(-1).appendChild(document.createTextNode(translated.slice(cursor, match.index)));
+    const token = match[0];
+    const closing = token.startsWith('[[/');
+    const [, tag, rawIndex] = token.match(/^\[\[\/?(em|strong|b|i|u)_(\d+)\]\]$/);
+    if (!emphasis.has(Number(rawIndex)) || emphasis.get(Number(rawIndex)) !== tag) return false;
+    if (closing) {
+      if (stack.length < 2) return false;
+      stack.pop();
+    } else {
+      const wrapper = document.createElement(tag);
+      stack.at(-1).appendChild(wrapper);
+      stack.push(wrapper);
+    }
+    cursor = match.index + token.length;
+  }
+  if (stack.length !== 1) return false;
+  if (cursor < translated.length) fragment.appendChild(document.createTextNode(translated.slice(cursor)));
+  element.replaceChildren(fragment);
+  return true;
+}
+
 export default defineConfig({
   site,
   output: 'static',
@@ -13,19 +67,21 @@ export default defineConfig({
     name: 'belaro-sitemap',
     hooks: {
       'astro:build:done': async ({ pages, dir }) => {
-        // 静态构建后翻译中文业务页；脚本、样式、代码及表单提交值保持原样。
         for (const { pathname } of pages) {
-          if (!pathname.startsWith('/zh-cn/') && pathname !== '/zh-cn/') continue;
+          if (!pathname.startsWith('/zh-cn/')) continue;
           const url = new URL(pathname, site);
           const file = new URL(`.${url.pathname.replace(/\/?$/, '/')}index.html`, dir);
-          const html = await readFile(file, 'utf8');
-          const { document } = parseHTML(html);
+          const { document } = parseHTML(await readFile(file, 'utf8'));
           document.documentElement?.setAttribute('lang', 'zh-CN');
           const ignored = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'PATH', 'CODE', 'TEXTAREA', 'OPTION']);
+          for (const element of document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,figcaption,blockquote')) {
+            translateFormattedText(document, element);
+          }
           const walker = document.createTreeWalker(document, 4);
           let node;
           while ((node = walker.nextNode())) {
             if (ignored.has(node.parentElement?.tagName) || node.parentElement?.closest('script,style,code,textarea,select')) continue;
+            if (node.parentElement?.closest('h1,h2,h3,h4,h5,h6,p,li,figcaption,blockquote') && node.parentElement.closest('h1,h2,h3,h4,h5,h6,p,li,figcaption,blockquote')?.querySelector('em,strong,b,i,u')) continue;
             const key = node.data.trim();
             if (siteTranslations[key]) node.data = node.data.replace(key, siteTranslations[key]);
           }
@@ -35,19 +91,21 @@ export default defineConfig({
               const value = element.getAttribute(attribute);
               if (value && siteTranslations[value.trim()]) element.setAttribute(attribute, siteTranslations[value.trim()]);
             }
-            if (element.hasAttribute('href')) {
-              const href = element.getAttribute('href');
-              if (href?.startsWith('/') && !href.startsWith('/zh-cn/') && !href.startsWith('/wp-content/') && !element.closest('.language-switcher')) {
-                element.setAttribute('href', `/zh-cn${href === '/' ? '/' : href}`);
-              }
+            const href = element.getAttribute('href');
+            if (href?.startsWith('/') && !href.startsWith('/zh-cn/') && !href.startsWith('/wp-content/') && !element.closest('.language-switcher')) {
+              element.setAttribute('href', `/zh-cn${href === '/' ? '/' : href}`);
             }
           }
-          for (const element of document.querySelectorAll('title,meta[name="description"],meta[property="og:title"],meta[property="og:description"]')) {
-            const value = element.tagName === 'META' ? element.getAttribute('content') : element.textContent;
-            if (value && siteTranslations[value.trim()]) {
-              if (element.tagName === 'META') element.setAttribute('content', siteTranslations[value.trim()]);
-              else element.textContent = siteTranslations[value.trim()];
-            }
+          const title = document.querySelector('title');
+          if (title?.textContent) {
+            const originalTitle = title.textContent.trim();
+            const parts = originalTitle.split(' | ');
+            title.textContent = siteTranslations[originalTitle]
+              ?? parts.map(part => siteTranslations[part.trim()] ?? part).join(' | ');
+          }
+          for (const element of document.querySelectorAll('meta[name="description"],meta[property="og:title"],meta[property="og:description"]')) {
+            const value = element.getAttribute('content');
+            if (value && siteTranslations[value.trim()]) element.setAttribute('content', siteTranslations[value.trim()]);
           }
           const sourcePath = pathname.replace(/^\/zh-cn(?=\/|$)/, '') || '/';
           const canonical = document.querySelector('link[rel="canonical"]');
