@@ -1,0 +1,32 @@
+import { b as createAstro, c as createComponent, r as renderComponent, d as renderScript, a as renderTemplate, m as maybeRenderHead, e as addAttribute, F as Fragment } from './astro/server_tSfdpAfE.mjs';
+import 'piccolore';
+import { a as blogCopy, c as blogIndexPath, $ as $$BlogLanguageSwitch, d as categoryPath, p as plainText, n as normalizeBlogSlug, e as articlePath, h as htmlLanguage } from './blog_CaZPIYud.mjs';
+import { $ as $$BaseLayout, a as $$Header, b as $$Footer } from './Footer_eqBceQOO.mjs';
+/* empty css                          */
+/* empty css                         */
+
+const $$Astro = createAstro("https://belaroprecision.com");
+const $$BlogListing = createComponent(($$result, $$props, $$slots) => {
+  const Astro2 = $$result.createAstro($$Astro, $$props, $$slots);
+  Astro2.self = $$BlogListing;
+  const { posts, categories, category, locale = "en-us", alternates = [] } = Astro2.props;
+  const copy = blogCopy[locale];
+  const displayedPosts = category ? posts.filter((post) => (post.categories?.nodes || []).some((item) => item.slug === category.slug)) : posts;
+  const imageUrl = (post) => {
+    try {
+      const url = new URL(post.featuredImage?.node?.sourceUrl);
+      return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+    } catch {
+      return "";
+    }
+  };
+  return renderTemplate`${renderComponent($$result, "BaseLayout", $$BaseLayout, { "lang": htmlLanguage(locale), "alternates": alternates, "noindex": !posts.length, "title": category ? `${category.name} | ${copy.blog} | Belaro Precision` : `${copy.blog} | Belaro Precision`, "description": category ? `${category.name} \u2014 ${copy.description}` : copy.description, "data-astro-cid-muq7tjn2": true }, { "default": ($$result2) => renderTemplate` ${renderComponent($$result2, "Header", $$Header, { "alternates": alternates, "data-astro-cid-muq7tjn2": true })} ${maybeRenderHead()}<main class="blog-page" data-blog-root data-astro-cid-muq7tjn2> <section class="blog-heading" aria-labelledby="blog-title" data-astro-cid-muq7tjn2> <div class="heading-inner" data-astro-cid-muq7tjn2> <nav class="blog-breadcrumb"${addAttribute(copy.breadcrumb, "aria-label")} data-astro-cid-muq7tjn2><a href="/" data-astro-cid-muq7tjn2>${copy.home}</a><span data-astro-cid-muq7tjn2>/</span>${category ? renderTemplate`${renderComponent($$result2, "Fragment", Fragment, { "data-astro-cid-muq7tjn2": true }, { "default": ($$result3) => renderTemplate`<a${addAttribute(blogIndexPath(locale), "href")} data-astro-cid-muq7tjn2>${copy.blog}</a><span data-astro-cid-muq7tjn2>/</span><span aria-current="page" data-astro-cid-muq7tjn2>${category.name}</span>` })}` : renderTemplate`<span aria-current="page" data-astro-cid-muq7tjn2>${copy.blog}</span>`}</nav> ${renderComponent($$result2, "BlogLanguageSwitch", $$BlogLanguageSwitch, { "locale": locale, "alternates": alternates, "data-astro-cid-muq7tjn2": true })} <p class="blog-eyebrow" data-astro-cid-muq7tjn2>${copy.journal}</p> <h1 id="blog-title" data-astro-cid-muq7tjn2>${category ? category.name : copy.blog}</h1> <p class="blog-intro" data-astro-cid-muq7tjn2>${copy.intro}</p> </div> </section> <section class="blog-content"${addAttribute(copy.blog, "aria-label")} data-astro-cid-muq7tjn2> <div class="blog-toolbar" data-astro-cid-muq7tjn2><h2 data-astro-cid-muq7tjn2>${copy.latest}</h2><span data-blog-count data-astro-cid-muq7tjn2>${copy.articles(displayedPosts.length)}</span></div> ${categories.length > 0 && renderTemplate`<div class="blog-filters" data-blog-filters role="group"${addAttribute(copy.filter, "aria-label")} data-astro-cid-muq7tjn2> <a${addAttribute(blogIndexPath(locale), "href")} data-category-filter=""${addAttribute(!category ? "page" : void 0, "aria-current")} data-astro-cid-muq7tjn2>${copy.all}</a> ${categories.map((item) => renderTemplate`<a${addAttribute(categoryPath(item.slug, locale), "href")}${addAttribute(item.slug, "data-category-filter")}${addAttribute(category?.slug === item.slug ? "page" : void 0, "aria-current")} data-astro-cid-muq7tjn2>${item.name}</a>`)} </div>`} <p class="blog-status" data-blog-status role="status" aria-live="polite" data-astro-cid-muq7tjn2>${displayedPosts.length ? "" : copy.empty}</p> <div class="blog-grid" data-blog-grid data-astro-cid-muq7tjn2> ${displayedPosts.map((post) => {
+    const image = imageUrl(post);
+    const title = plainText(post.title) || copy.article;
+    const validSlug = Boolean(normalizeBlogSlug(post.slug));
+    const validDate = post.date && !Number.isNaN(Date.parse(post.date));
+    return renderTemplate`<article class="blog-card" data-blog-card${addAttribute((post.categories?.nodes || []).map((category2) => category2.slug).join(","), "data-categories")} data-astro-cid-muq7tjn2> ${validSlug && renderTemplate`<a${addAttribute(["blog-card-media", { "is-fallback": !image }], "class:list")}${addAttribute(articlePath(post.slug, locale), "href")} tabindex="-1" aria-hidden="true" data-astro-cid-muq7tjn2><img${addAttribute(image || "/images/machined-parts/machined-block-main.webp", "src")}${addAttribute(image ? post.featuredImage.node.altText || "" : "", "alt")} loading="lazy" data-astro-cid-muq7tjn2></a>`} <div class="blog-card-body" data-astro-cid-muq7tjn2> <p class="blog-card-category" data-astro-cid-muq7tjn2>${(post.categories?.nodes || []).map((category2) => category2.name).join(" \xB7 ")}</p> <h2 data-astro-cid-muq7tjn2>${validSlug ? renderTemplate`<a${addAttribute(articlePath(post.slug, locale), "href")} data-astro-cid-muq7tjn2>${title}</a>` : title}</h2> ${validDate && renderTemplate`<time class="blog-card-date"${addAttribute(post.date, "datetime")} data-astro-cid-muq7tjn2>${new Intl.DateTimeFormat(htmlLanguage(locale), { dateStyle: "medium" }).format(new Date(post.date))}</time>`} <p class="blog-card-excerpt" data-astro-cid-muq7tjn2>${plainText(post.excerpt)}</p> ${validSlug && renderTemplate`<a class="blog-card-read"${addAttribute(articlePath(post.slug, locale), "href")}${addAttribute(`${copy.read}: ${title}`, "aria-label")} data-astro-cid-muq7tjn2>${copy.read}<span aria-hidden="true" data-astro-cid-muq7tjn2>↗</span></a>`} </div> </article>`;
+  })} </div> </section> </main> ${renderComponent($$result2, "Footer", $$Footer, { "locale": locale, "data-astro-cid-muq7tjn2": true })} ` })} ${renderScript($$result, "C:/Users/samla/Documents/belaroprecision/src/components/BlogListing.astro?astro&type=script&index=0&lang.ts")} `;
+}, "C:/Users/samla/Documents/belaroprecision/src/components/BlogListing.astro", void 0);
+
+export { $$BlogListing as $ };

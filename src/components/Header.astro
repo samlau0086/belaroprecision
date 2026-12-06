@@ -1,7 +1,9 @@
 ---
 import { materialLinks } from '../data/material-pages';
+import { siteAlternates } from '../lib/site-i18n';
 const { quoteHref = '/contact/', alternates = [] } = Astro.props;
 const locale = Astro.url.pathname.startsWith('/zh-cn/') ? 'zh-cn' : 'en-us';
+const resolvedAlternates = alternates.length ? alternates : siteAlternates(Astro.url.pathname);
 const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-cn', label: '中文', flag: 'cn' }];
 ---
 <header class="site-header">
@@ -32,7 +34,7 @@ const languages = [{ code: 'en-us', label: 'English', flag: 'gb' }, { code: 'zh-
       <summary aria-label={locale === 'zh-cn' ? '选择语言' : 'Select language'}><span class:list={['fi', `fi-${locale === 'zh-cn' ? 'cn' : 'gb'}`]} aria-hidden="true"></span> {locale === 'zh-cn' ? '中文' : 'English'} <svg class="language-chevron" viewBox="0 0 10 6" aria-hidden="true" focusable="false"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></summary>
       <div class="language-dropdown">
         {languages.map(language => {
-          const target = alternates.find(item => item.locale === language.code);
+          const target = resolvedAlternates.find(item => item.locale === language.code);
           return target ? <a href={target.href} lang={language.code === 'zh-cn' ? 'zh-CN' : 'en-US'} aria-current={locale === language.code ? 'page' : undefined}><span class:list={['fi', `fi-${language.flag}`]} aria-hidden="true"></span> {language.label} {locale === language.code && <span aria-hidden="true">✓</span>}</a> : <span class="language-unavailable" aria-disabled="true"><span class:list={['fi', `fi-${language.flag}`]} aria-hidden="true"></span> {language.label}{locale === language.code && <span aria-hidden="true">✓</span>}</span>;
         })}
       </div>
