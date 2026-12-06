@@ -69,7 +69,7 @@
 
 ## 4. 已有页面与功能边界
 
-公共内容容器 `.container` 在 701px 及以上使用 `width: min(1600px, calc(100% - 48px))`，居中且保留两侧各 24px 边距；700px 及以下沿用 `min(100% - 36px, 560px)`。这里的 1600px 为宽度上限，不是强制最小宽度。Blog 英中列表、分类归档、详情正文与评论区也采用 1600px 内容上限，外层最大 1648px（含左右各 24px 内边距）；标题区与全宽 Hero 的内部容器同步对齐。Blog 移动端边距保持不变；ACF 显式选择的 `wide` 仍为最大 1440px，`full_width` 仍铺满页面。构建后回归检查：`node --test tests/content-width.test.mjs`。
+公共内容容器 `.container` 在 701px 及以上使用 `width: min(1400px, calc(100% - 48px))`，居中且保留两侧各 24px 边距；700px 及以下沿用 `min(100% - 36px, 560px)`。这里的 1400px 为宽度上限，不是强制最小宽度。Blog 英中列表、分类归档、详情正文与评论区也采用 1400px 内容上限，外层最大 1448px（含左右各 24px 内边距）；标题区与全宽 Hero 的内部容器同步对齐。Blog 移动端边距保持不变；ACF 显式选择的 `wide` 仍为最大 1440px，`full_width` 仍铺满页面。源码样式回归检查：`node --test --test-name-pattern '公共|源码' tests/content-width.test.mjs`；成功构建后执行完整检查：`node --test tests/content-width.test.mjs`。
 
 网站品牌名称统一使用 **Belaro Precision**，不得简称为 Belaro；全大写场景使用 **BELARO PRECISION**。该约定适用于页面正文、导航链接、栏目标题、SEO 描述、无障碍文案及装饰水印；页头和页脚可保留上下两行组成的完整品牌标志。域名、邮箱、资源路径、接口名称和已有浏览器存储键保持原值，不属于品牌展示简称。WordPress 文章内容由后台维护，发布时也应遵循此命名约定。构建后执行 `node --test tests/brand-name.test.mjs`，检查源码和所有 HTML 页面的品牌展示。
 
