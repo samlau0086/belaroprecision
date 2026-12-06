@@ -70,10 +70,11 @@ export function createPageI18n(pathname: string, namespace: string) {
       ? (siteTranslations as Record<string, string>)[source] ?? source
       : source;
     const [firstPart, ...rest] = message.split('[[br]]');
-    const body = rest.join('[[br]]');
+    const lineBreak = rest.length > 0;
+    const body = lineBreak ? rest.join('[[br]]') : firstPart;
     const match = body.match(/^(.*?)\[\[em_0\]\](.*?)\[\[\/em_0\]\](.*?)$/);
     return match
-      ? { before: firstPart, lineBreak: rest.length > 0, middle: match[1], emphasis: match[2], after: match[3] }
+      ? { before: lineBreak ? firstPart : (locale === 'en' ? `${match[1].trimEnd()} ` : match[1]), lineBreak, middle: lineBreak ? match[1] : '', emphasis: match[2], after: match[3] }
       : { before: message, lineBreak: false, middle: '', emphasis: '', after: '' };
   };
 

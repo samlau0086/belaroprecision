@@ -18,7 +18,7 @@ test('英文原文通过统一中文映射词典翻译', async () => {
   assert.ok(flatten(commonEn).some(value => typeof value === 'string' && translations[value]));
   assert.equal(
     translations['Focused on the parts behind[[em_0]]your products.[[/em_0]]'],
-    '聚焦于[[em_0]]您的产品。[[/em_0]]',
+    '聚焦于您产品背后的[[em_0]]部件。[[/em_0]]',
   );
   const aboutPage = await readFile(join(process.cwd(), 'src', 'pages', 'about', 'index.astro'), 'utf8');
   assert.match(aboutPage, /formatted\('Focused on the parts behind\[\[em_0\]\]your products\.\[\[\/em_0\]\]'\)/);
