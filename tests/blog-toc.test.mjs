@@ -45,6 +45,7 @@ test('浏览器回退同步完整目录与前三项预览，长目录启用渐�
       <div data-article-toc hidden>
         <details><nav data-toc-full><ol></ol></nav></details>
         <nav data-toc-preview><ol></ol></nav>
+        <aside data-toc-floating><nav><ol></ol></nav></aside>
       </div>
       <div data-article-content>
         <h2>第一节</h2><h3>第二节</h3><h2>第三节</h2><h2>第四节</h2>
@@ -64,8 +65,14 @@ test('浏览器回退同步完整目录与前三项预览，长目录启用渐�
     ['第一节', '第二节', '第三节'],
   );
   assert.equal(document.querySelector('[data-toc-preview]').classList.contains('has-more'), true);
+  assert.deepEqual(
+    [...document.querySelectorAll('[data-toc-floating] a')].map(link => link.textContent),
+    ['第一节', '第二节', '第三节', '第四节'],
+    '浏览器回退同步浮动目录中的全部标题',
+  );
 
   document.querySelector('[data-article-content] h2:last-child').remove();
   refreshArticleToc(article);
   assert.equal(document.querySelector('[data-toc-preview]').classList.contains('has-more'), false);
+  assert.equal(document.querySelectorAll('[data-toc-floating] a').length, 3);
 });
