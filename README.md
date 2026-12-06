@@ -702,6 +702,8 @@ CLI 网络错误诊断（2026 年 11 月 30 日）：请求失败时区分连接
 
 CTE 编辑器证据诊断：更新测试站同名 `belaro-agent-cte.php` 和本地 CLI 后，可运行 `node --env-file=.env.translation scripts/blog-translation.mjs job-editor-diagnose 54`，只读核对任务记录、有效编辑器、文章/历史策略和 ATE 标记，不输出正文或凭证、不切换编辑器。保留 ATE 拒绝和原空任务保护；仅对 WPML 5.4.1 中三处编辑器均为显式 `none`、文章策略为 CTE、历史策略为 `wpml`、ATE 账号不可用的本地手动任务增加受限兼容。未知证据继续拒绝，证据变化使旧包失效，独立重译仍要求显式 CTE。本地替身测试不代表真实验收，文章 54 原因尚待部署后诊断；未部署或写入后台，详见[编辑器证据诊断](docs/BLOG-TRANSLATION.md#只读编辑器证据诊断)。
 
+翻译 CLI 可选显式代理：使用 Node 22.19.0 或以上的 Node 22，复用并显式固定依赖 `undici 8.12.3`。在本机私密 `.env.translation` 设置 `WP_TRANSLATION_PROXY=http://127.0.0.1:12348`（端口按实际代理设置），也可通过当前 PowerShell 的 `$env:WP_TRANSLATION_PROXY` 临时传入，再运行 `job-config` 只读检查。留空保持直连，不自动读取系统代理；只接受无凭证的 HTTP/HTTPS 代理地址，保留 TLS 校验、30 秒请求时限及写入保护，失败不重试、不回退直连。无需更新服务器插件，不影响前端请求。配置与临时变量清理方式见[翻译指南第 3 节](docs/BLOG-TRANSLATION.md#3-本地配置)。
+
 ## 10. 测试与质量检查
 
 2026 年 11 月 29 日 Blog 多语言前端验证：`node --test tests/blog.test.mjs tests/blog-i18n.test.mjs tests/blog-acf.test.mjs` 的 17 项通过；子进程另有全站布局 2 项、Agent 发现与 Markdown 4 项通过，真实 Nginx HTTP 1 项跳过。隔离模拟构建生成 34 页，覆盖八种宽度共 272 次字号与溢出检查，以及中文列表、分类、详情、语言互切、无 JavaScript 和中文评论 ID。真实 `npm run build` 因 WordPress GraphQL 连接超时未完成；另一公开只读查询的英中已发布文章均为空，不能视为真实内容验收通过。本轮未部署或发布后台文章，完整边界及上线步骤见 [Blog 多语言前端指南](docs/BLOG-I18N.md)。

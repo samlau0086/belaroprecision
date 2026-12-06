@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setDefaultResultOrder } from 'node:dns';
+import { ProxyAgent, fetch as proxyFetch } from 'undici';
 import { validateJob, validateRetranslation } from './cte-translation.mjs';
 
 // 生产域名同时提供 IPv4/IPv6；当前执行环境的 IPv6 路由不可用时，
@@ -74,7 +75,17 @@ export function configuration(env = process.env) {
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
     throw new Error('WordPress 地址必须为不含凭证、查询和片段的 HTTPS URL。');
   }
-  return { base: `${url.href.replace(/\/$/, '')}/wp-json/belaro/v1/translations/`, authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}` };
+  let proxy;
+  if (env.WP_TRANSLATION_PROXY) {
+    try {
+      const parsed = new URL(env.WP_TRANSLATION_PROXY);
+      if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) throw new Error();
+      proxy = parsed.origin;
+    } catch {
+      throw new Error('WP_TRANSLATION_PROXY 必须为不含凭证、路径、查询和片段的 HTTP/HTTPS 代理地址。');
+    }
+  }
+  return { base: `${url.href.replace(/\/$/, '')}/wp-json/belaro/v1/translations/`, authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`, ...(proxy ? { proxy } : {}) };
 }
 
 const safeNetworkReasons = new Map([
@@ -106,7 +117,7 @@ function networkFailure(error, stage) {
   return new Error(`翻译接口网络请求失败（${stage}）：${reason}。无法据此确认服务端是否已写入；请先核对 CTE、任务及后台日志，未自动重试。`);
 }
 
-export async function request(config, path, body, fetchImpl = fetch) {
+export async function request(config, path, body, fetchImpl = config.proxy ? proxyFetch : fetch, dispatcherFactory = proxy => new ProxyAgent(proxy)) {
   const url = new URL(path, config.base);
   const options = {
     method: body === undefined ? 'GET' : 'POST',
@@ -116,24 +127,32 @@ export async function request(config, path, body, fetchImpl = fetch) {
     signal: AbortSignal.timeout(30000),
   };
   let result;
+  let dispatcher;
   try {
-    result = await fetchImpl(url, options);
-  } catch (error) {
-    throw networkFailure(error, '发送请求或等待响应头');
+    try {
+      // 仅本次请求显式使用代理；不修改全局 dispatcher，不回退直连或重试。
+      if (config.proxy) options.dispatcher = dispatcher = dispatcherFactory(config.proxy);
+      result = await fetchImpl(url, options);
+    } catch (error) {
+      throw networkFailure(error, '发送请求或等待响应头');
+    }
+    let data;
+    try {
+      data = await result.json();
+    } catch (error) {
+      if (error?.name !== 'SyntaxError') throw networkFailure(error, '读取响应体');
+      data = null;
+    }
+    // 白名单诊断不改变请求次数、写入确认或错误后的停止行为。
+    if (!result.ok || !data || typeof data !== 'object') {
+      const diagnostic = result.ok ? '安全诊断：响应不是有效 JSON 对象。' : safeErrorDiagnostic(data, result.status);
+      throw new Error(`翻译接口请求失败（HTTP ${result.status}）。${diagnostic} 请检查权限、版本冲突、依赖分类或后台日志；不要自动重试写入。`);
+    }
+    return data;
+  } finally {
+    // JSON 已消费或请求已失败，直接释放连接；清理异常不覆盖原始安全诊断。
+    if (dispatcher) await dispatcher.destroy().catch(() => {});
   }
-  let data;
-  try {
-    data = await result.json();
-  } catch (error) {
-    if (error?.name !== 'SyntaxError') throw networkFailure(error, '读取响应体');
-    data = null;
-  }
-  // 白名单诊断不改变请求次数、写入确认或错误后的停止行为。
-  if (!result.ok || !data || typeof data !== 'object') {
-    const diagnostic = result.ok ? '安全诊断：响应不是有效 JSON 对象。' : safeErrorDiagnostic(data, result.status);
-    throw new Error(`翻译接口请求失败（HTTP ${result.status}）。${diagnostic} 请检查权限、版本冲突、依赖分类或后台日志；不要自动重试写入。`);
-  }
-  return data;
 }
 
 export function validatePackage(bundle) {

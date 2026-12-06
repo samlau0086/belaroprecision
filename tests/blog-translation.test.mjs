@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getDefaultResultOrder } from 'node:dns';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { getGlobalDispatcher } from 'undici';
 import { configuration, request, validatePackage, main } from '../scripts/blog-translation.mjs';
 
 const env = { WP_TRANSLATION_URL: 'https://cms.example.com/sub/', WP_TRANSLATION_USER: 'translator', WP_TRANSLATION_APP_PASSWORD: 'test-only-password' };
@@ -35,11 +38,73 @@ test('请求携带认证、拒绝重定向、GET 与 POST 分离', async () => {
     await request(configuration(env), 'posts/10', body, async (url, options) => {
       assert.equal(url.href, 'https://cms.example.com/sub/wp-json/belaro/v1/translations/posts/10');
       assert.equal(options.redirect, 'error');
+      assert.equal(options.dispatcher, undefined);
       assert.equal(options.method, body ? 'POST' : 'GET');
       assert.equal(options.headers.Authorization, configuration(env).authorization);
       assert.equal(options.body, body ? JSON.stringify(body) : undefined);
       return { ok: true, json: async () => ({ target_id: 11 }) };
     });
+  }
+});
+
+test('代理仅显式启用，拒绝带凭证及非法地址且不回显输入', () => {
+  assert.equal(configuration(env).proxy, undefined);
+  for (const proxy of ['http://127.0.0.1:12348', 'https://proxy.example.com:443/']) {
+    assert.equal(configuration({ ...env, WP_TRANSLATION_PROXY: proxy }).proxy, new URL(proxy).origin);
+  }
+  for (const proxy of ['private-secret', 'socks5://private-secret', 'http://u:private-secret@proxy.test', 'http://proxy.test/private-secret', 'http://proxy.test/?private-secret', 'http://proxy.test/#private-secret']) {
+    assert.throws(() => configuration({ ...env, WP_TRANSLATION_PROXY: proxy }), error =>
+      error.message.includes('WP_TRANSLATION_PROXY') && !error.message.includes('private-secret'));
+  }
+});
+
+test('代理请求各出口释放资源，POST 不重试或回退、不更改全局代理', async () => {
+  const config = configuration({ ...env, WP_TRANSLATION_PROXY: 'http://127.0.0.1:12348' });
+  const globalDispatcher = getGlobalDispatcher();
+  for (const scenario of ['success', 'fetch', 'body', 'json', 'http']) {
+    let calls = 0;
+    let destroyed = 0;
+    const dispatcher = { destroy: async () => { destroyed++; } };
+    const pending = request(config, 'config', { translations: {} }, async (_, options) => {
+      calls++;
+      assert.equal(options.dispatcher, dispatcher);
+      assert.equal(options.redirect, 'error');
+      if (scenario === 'fetch') throw new Error('private-secret');
+      return { ok: scenario !== 'http', status: scenario === 'http' ? 403 : 200, json: async () => {
+        assert.equal(destroyed, 0);
+        if (scenario === 'body') throw new Error('private-secret');
+        if (scenario === 'json') throw new SyntaxError('private-secret');
+        return { enabled: true };
+      } };
+    }, proxy => { assert.equal(proxy, config.proxy); return dispatcher; });
+    if (scenario === 'success') assert.deepEqual(await pending, { enabled: true });
+    else await assert.rejects(pending, error => !error.message.includes('private-secret'));
+    assert.equal(calls, 1);
+    assert.equal(destroyed, 1);
+    assert.equal(getGlobalDispatcher(), globalDispatcher);
+  }
+});
+
+test('真实本机 CONNECT 代理拒绝隧道时停止，认证不出现在 CONNECT 头', async () => {
+  const server = createServer();
+  let connections = 0;
+  let headers;
+  server.on('connect', (req, socket) => {
+    connections++;
+    headers = req.headers;
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const config = configuration({ ...env, WP_TRANSLATION_PROXY: `http://127.0.0.1:${server.address().port}` });
+    await assert.rejects(request(config, 'config', { translations: {} }), error =>
+      error.message.includes('未自动重试') && !error.message.includes(env.WP_TRANSLATION_APP_PASSWORD));
+    assert.equal(connections, 1);
+    assert.equal(headers.authorization, undefined);
+    assert.equal(headers['proxy-authorization'], undefined);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
   }
 });
 

@@ -36,7 +36,7 @@ wp user set-role <专用用户名> belaro_translator
 
 ## 3. 本地配置
 
-Node.js 使用项目现有 Node 22 环境。新建本地 `.env.translation`，仅设置以下变量（参考 `.env.example`），站点地址不带 `/wp-json`：
+Node.js 使用 22.19.0 或以上的 Node 22 环境（显式依赖 `undici 8.12.3`）。新建本地 `.env.translation`，设置以下必填变量（参考 `.env.example`），站点地址不带 `/wp-json`：
 
 ```dotenv
 WP_TRANSLATION_URL=https://cms.example.com
@@ -45,6 +45,15 @@ WP_TRANSLATION_APP_PASSWORD=专用应用密码
 ```
 
 该文件被 `.gitignore` 和 `.dockerignore` 排除，不提交、不上传到前端托管、不作为 Docker build arg，也不使用 `PUBLIC_` 前缀。脚本不会自动加载 `.env`；以下命令通过 Node 的 `--env-file` 显式加载。
+
+直连超时且已确认本机代理可用时，可在私密 `.env.translation` 中增加 `WP_TRANSLATION_PROXY=http://127.0.0.1:12348`（端口按实际代理设置），或仅为当前 PowerShell 会话设置：
+
+```powershell
+$env:WP_TRANSLATION_PROXY='http://127.0.0.1:12348'
+node --env-file=.env.translation scripts/blog-translation.mjs job-config
+```
+
+代理为可选项，留空保持直连；不自动读取 Windows 系统代理或通用代理环境变量。仅支持不含凭证、路径、查询和片段的 HTTP/HTTPS 代理地址，HTTPS 目标使用 CONNECT，保留目标与代理的 TLS 证书校验。每次请求独立释放连接，不设置全局代理；代理失败停止，不回退直连、不重试（包括 POST）。保持原有 30 秒时限、重定向禁令和写入保护，无需更新服务器 MU 插件。PowerShell 已设置的同名环境变量优先于 `--env-file`；结束临时使用可执行 `Remove-Item Env:WP_TRANSLATION_PROXY`。第 9 节历史网络诊断的“无需新增依赖/变量”仅指错误分类本身，不包括本项可选代理。
 
 ```bash
 node --env-file=.env.translation scripts/blog-translation.mjs config
